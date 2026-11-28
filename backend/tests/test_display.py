@@ -112,9 +112,9 @@ class DisplayTest(unittest.TestCase):
         self.addCleanup(client.close)
         raw = fixture()
         import_version(client, raw, effective=DAY).raise_for_status()
-        client.post('/api/orari/name', json=dict(teacher='pot', value=dict(name='Rossi', originalName='pot'), previous=None)).raise_for_status()
+        client.post('/api/teacher-name', json=dict(teacher='pot', name='Rossi (pot)', previous='pot')).raise_for_status()
         self.assertEqual(self.get().json()['teachers'][0]['name'], 'Rossi (pot)')
-        client.post('/api/orari/name', json=dict(teacher='absent', value=dict(name='Bianchi', originalName='absent'), previous=None)).raise_for_status()
+        client.post('/api/teacher-name', json=dict(teacher='absent', name='Bianchi (absent)', previous='absent')).raise_for_status()
         self.assertEqual(self.get().json()['teachers'][0]['slots'][0]['replaced'], ['Bianchi (absent)'])
         revised = copy.deepcopy(raw)
         for item in revised['orario']:

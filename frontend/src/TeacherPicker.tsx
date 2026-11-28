@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { norm, teacherSearchText } from './timetables';
 
-type Teacher = { id: string; name: string; code?: string; importedName?: string };
+type Teacher = { id: string; name: string; code?: string; };
 
 // Same explicit selection, six suggestions and keyboard behavior as the daily teacher search.
 export function TeacherPicker({ id, label, teachers, value, onChange, disabled = false }: {

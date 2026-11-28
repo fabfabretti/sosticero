@@ -3,8 +3,6 @@ export type Teacher = {
   id: string;
   name: string;
   code: string;
-  importedName?: string;
-  nameOverride?: { name: string; originalName: string };
   role: string;
   classe_concorso?: string;
   retired?: boolean;

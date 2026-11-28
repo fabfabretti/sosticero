@@ -209,7 +209,7 @@ con lezioni o ricevimenti sono conservate e segnalate.
 L’assenza del docente genera una sola riga di supplenza per il gruppo, con le
 classi di provenienza e la possibilità di assegnare un supplente. L’ora di assenza
 si conta una sola volta; sede, aula e provenienze storiche sono conservate.
-L’archivio schema 13 include `studentGroupHours`; gli archivi precedenti non
+L’archivio schema 14 include `teacherNames` e `studentGroupHours`; gli archivi precedenti non
 cancellano i gruppi esistenti. Il salvataggio usa revisione e generazione dei dati,
 rispetta le sedi autorizzate e crea un backup prima della modifica.
 
@@ -218,3 +218,5 @@ Support overrides use the existing inclusive dates, reset and reviewed deletion.
 The STAF activity uses the existing configurable hour-type policy: unavailable for ordinary substitutions, visible among candidates, and at this school places it under **Solo in caso di necessità** and excludes it from **Potenziamenti disponibili**. These settings remain editable.
 
 Ordinary disposable hours are grouped by the substitution campus: local A disposizione/DIS, local POT and other available activities, then A disposizione/DIS from the other campus, then its POT/activities. Existing compresence, entry/exit, office and emergency groups retain their roles.
+
+I nomi dei docenti si modificano esclusivamente in Amministrazione. I nomi personalizzati precedenti diventano il nome completo (incluso il nome tra parentesi), mantenendo gli ID e i collegamenti esistenti.

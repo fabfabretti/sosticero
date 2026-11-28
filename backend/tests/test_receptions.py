@@ -55,7 +55,7 @@ class ReceptionTest(unittest.TestCase):
         self.assertEqual(saved[1]['site'], 'succursale')
         teachers['three'] = dict(name='Rossi Mario')
         self.assertIsNone(receptions.review(rows, teachers, teacher_names.empty(), {})[0][0]['teacher'])
-        labels = dict(schema=1, teachers={'two': dict(name='Other', originalName='Unknown')})
+        labels = dict(schema=1, teachers={'two': 'Unknown'})
         self.assertEqual(receptions.review(rows, teachers, labels, {})[0][1]['teacher'], 'two')
         with self.assertRaises(ValueError):
             receptions.parse('invalid')
@@ -138,6 +138,7 @@ class ReceptionApiTest(unittest.TestCase):
         self.assertEqual(self.client.post('/api/import', json=invalid).status_code, 422)
         self.assertEqual(self.client.get('/api/export').json(), archive)
         archive['schema'] = 6
+        archive['teacherNameOverrides'] = teacher_names.empty()
         self.client.post('/api/import', json=archive).raise_for_status()
         self.assertFalse(self.client.get('/api/receptions').json()['versions'])
 

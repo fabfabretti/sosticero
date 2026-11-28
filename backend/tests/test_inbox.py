@@ -238,8 +238,10 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(self.state()['abs'], before)
         with self.inbox.store.connect() as db:
             history['versions'].pop()
-            history['versions'][0]['dataset']['teachers']['co']['name'] = 'absent'
             self.inbox.store.write(db, 'timetables', history)
+            names = self.inbox.store.read(db, 'teacherNames')
+            names['teachers']['co'] = 'absent'
+            self.inbox.store.write(db, 'teacherNames', names)
         self.assertIn('ambiguo', self.action(item, 'preview').json()['error'])
 
     def test_concurrent_acceptance_ignore_and_rollback(self):

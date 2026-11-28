@@ -7,4 +7,6 @@
 
 Assignments optionally persist `campusNotice: {fingerprint, communicated, accepted}`. This metadata is validated on archive import. Missing metadata defaults to false; changes to notice membership or message content invalidate both statuses. Existing RP, paid and entry/exit status fields retain their semantics.
 
-All teacher-facing clipboard templates (recupero permesso, paid substitution and campus change) greet the assigned teacher as `Gentile Professore/Professoressa <nome>,` and sign with the currently authenticated account's full `name`. Copying uses the current displayed teacher name, including any configured name override, without changing communication or acceptance status.
+All teacher-facing clipboard templates (recupero permesso, paid substitution and campus change) greet the assigned teacher as `Gentile Professore/Professoressa <nome>,` and sign with the currently authenticated account's full `name`. Copying uses the current displayed teacher name, as managed in Administration, without changing communication or acceptance status.
+
+Teacher names are managed by administrators with `POST /api/teacher-name`, supplying `teacher`, `name`, and the previously observed `previous` name. Stale edits are rejected. The former `/api/orari/name` endpoint is removed. Schema 14 archives contain canonical `teacherNames`; legacy name overrides are converted on restore.

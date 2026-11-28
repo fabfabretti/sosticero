@@ -199,9 +199,10 @@ class AuthenticationTest(unittest.TestCase):
 
     def test_shared_names_and_irrelevant_poll_status(self):
         data=self.central.get('/api/orari').json()
-        body=dict(teacher='absent',previous=None,value=dict(name='Updated',originalName='absent'))
-        self.post(self.succ,'orari/name',body).raise_for_status()
-        self.assertEqual(self.post(self.central,'orari/name',body).status_code,409)
+        body=dict(teacher='absent',previous='absent',name='Updated (absent)')
+        self.assertEqual(self.post(self.succ,'teacher-name',body).status_code,403)
+        self.post(self.central,'teacher-name',body).raise_for_status()
+        self.assertEqual(self.post(self.central,'teacher-name',body).status_code,409)
         self.assertTrue(self.central.get('/api/orari').json()['dataset']['teachers']['absent']['name'].startswith('Updated'))
 
     def test_generation_blocks_waiting_old_requests_and_restore_preserves_accounts(self):

@@ -22,7 +22,7 @@ from fastapi import HTTPException
 HASHER = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
 COOKIE = 'sosticero_session'
 ADMIN_WRITES = {'hour-types', 'receptions', 'receptions/preview', 'timetable', 'timetable/preview', 'import', 'import/preview', 'backups', 'backups/restore', 'inbox/connection', 'inbox/credentials', 'inbox/test', 'publication/schedule'}
-SHARED_WRITES = {'student-groups', 'paid-availability', 'entries', 'assignments', 'permessi', 'manual-permits', 'orari/name', 'orari/preview', 'orari/override'}
+SHARED_WRITES = {'student-groups', 'paid-availability', 'entries', 'assignments', 'permessi', 'manual-permits', 'orari/preview', 'orari/override'}
 READS = {'student-groups', 'publication', 'publication/schedule', 'paid-availability', 'hour-types', 'stats', 'stats/availability', 'orari', 'receptions', 'permessi', 'candidates', 'availability', 'export', 'backups', 'inbox', 'inbox/connection', 'inbox/summary'}
 PUBLICATIONS = {'timetable', 'receptions', 'import', 'backups/restore'}
 
@@ -284,7 +284,7 @@ def check_origin(request):
 
 def policy(path, method):
     route = path.removeprefix('/api/')
-    if route in ('paid-finance', 'teacher-qualification'): return 'admin'
+    if route in ('paid-finance', 'teacher-qualification', 'teacher-name'): return 'admin'
     if route in ('teacher-access', 'teacher-access/pin', 'teacher-access/activation'): return 'admin'
     if route in ('staffing', 'staffing/preview', 'staffing/apply'): return 'admin'
     if route == 'accounts' or re.fullmatch(r'accounts/[a-zA-Z0-9_-]+', route): return 'admin'

@@ -92,7 +92,7 @@ class FinanceTest(unittest.TestCase):
         response=self.client.post('/api/teacher-qualification',json=dict(person='rp',qualification='laureato',expected=self.client.get('/api/paid-finance').json()['expected']))
         self.assertEqual(response.json()['priced'],1)
         config=self.client.get('/api/paid-finance').json()['config']
-        archive=self.archive();self.assertEqual(archive['schema'],13)
+        archive=self.archive();self.assertEqual(archive['schema'],14)
         self.client.post('/api/import',json=archive).raise_for_status()
         self.assertEqual(self.archive()['paidFinance'],config)
         self.assertEqual(self.report()['all']['cost'],3111)
@@ -107,7 +107,7 @@ class FinanceTest(unittest.TestCase):
             else: broken['paidFinance']['sites']['centrale']['budget']=-1
             self.assertEqual(self.client.post('/api/import',json=broken).status_code,422)
             self.assertEqual(self.report()['all']['cost'],3111)
-        legacy=copy.deepcopy(archive);legacy['schema']=10;legacy.pop('paidFinance')
+        legacy=copy.deepcopy(archive);legacy['schema']=10;legacy.pop('paidFinance');legacy['teacherNameOverrides']={'schema':1,'teachers':{}}
         legacy['asg'][DAY]['absent|1|1A'].pop('paidPrice')
         for day in legacy['statistics']['days'].values():
             for row in day['demand'].values():

@@ -98,9 +98,9 @@ class GroupApiTest(unittest.TestCase):
         self.assertFalse(self.client.get('/api/orari?day=2026-11-15').json()['dataset']['studentGroups'])
         self.assertEqual(self.client.get('/api/orari?day='+DAY).json()['dataset']['studentGroups'], [record()])
         archive = self.client.get('/api/export').json()
-        self.assertEqual(archive['schema'], 13)
+        self.assertEqual(archive['schema'], 14)
         self.client.post('/api/import', json=archive).raise_for_status()
-        legacy = copy.deepcopy(archive); legacy['schema'] = 12; legacy.pop('studentGroupHours')
+        legacy = copy.deepcopy(archive); legacy['schema'] = 12; legacy.pop('studentGroupHours'); legacy['teacherNameOverrides'] = {'schema': 1, 'teachers': {}}
         self.client.post('/api/import', json=legacy).raise_for_status()
         self.assertEqual(self.client.get('/api/export').json()['studentGroupHours'], doc)
         bad = copy.deepcopy(archive); bad['studentGroupHours']['records'][0]['sources'][0]['count'] = True

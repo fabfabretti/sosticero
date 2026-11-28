@@ -208,7 +208,7 @@ class Inbox:
         try:
             ds, state = self.load(db, result['days'][0])
             teachers = ds['teachers']
-            labels = self.store.read(db, 'teacherNameOverrides', teacher_names.empty())
+            labels = self.store.read(db, 'teacherNames', teacher_names.empty())
             matches = teacher_names.matches(teachers, labels, result['name'])
             display = teacher_names.teachers(teachers, labels)
             teacher = selected or item['teacher'] or (matches[0] if len(matches) == 1 else None)
@@ -314,7 +314,7 @@ class Inbox:
                     # Processed entries need display data, not fresh acceptance validation.
                     timetable_history = self.store.read(db, 'timetables')
                     catalog = appointments.catalog(dict(timetable_history, _appointments=self.store.read(db, 'teacherAppointments', appointments.empty()))) if timetable_history else {}
-                    names = teacher_names.teachers(catalog, self.store.read(db, 'teacherNameOverrides', teacher_names.empty()))
+                    names = teacher_names.teachers(catalog, self.store.read(db, 'teacherNames', teacher_names.empty()))
                     items = []
                     for row in selected:
                         item = self.item(db, row[0], accounts)

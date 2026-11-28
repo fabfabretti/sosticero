@@ -126,7 +126,7 @@ class PaidTest(RecoveryTest):
         self.assertEqual(current['4'], records['4'])
         broken = copy.deepcopy(archive); broken['paidAvailability']['0']['rp']['1']['createdFrom'] = 'fake'
         self.assertEqual(self.client.post('/api/import', json=broken).status_code, 422)
-        legacy = copy.deepcopy(archive); legacy['schema']=7; legacy['paidAvailability']={'0':{'rp':[1,4]}}
+        legacy = copy.deepcopy(archive); legacy['schema']=7; legacy['teacherNameOverrides']={'schema':1,'teachers':{}}; legacy['paidAvailability']={'0':{'rp':[1,4]}}
         self.client.post('/api/import', json=legacy).raise_for_status()
         self.assertEqual(self.client.get('/api/export').json()['paidAvailability']['0']['rp'], {str(h): {'createdBy':None, 'createdFrom':{'id':None,'username':'','name':'Autore non disponibile'}} for h in (1,4)})
 

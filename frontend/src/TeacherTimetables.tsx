@@ -8,7 +8,7 @@ import type { Reception } from './Receptions';
 
 export type Lesson = { room?: string | null; activityLabels?: string[]; classes?: string[]; activities?: string[]; special?: string; site?: string | null; disabled?: boolean };
 type Dataset = {
-  teachers: Record<string, { id: string; name: string; role?: string; importedName?: string; nameOverride?: NameOverride; code?: string; retired?: boolean; managedPerson?: boolean; coveredBy?: string; replaces?: string; continuousAbsence?: boolean; staffingPeriod?: { id: string; start: string; end: string | null } }>;
+  teachers: Record<string, { id: string; name: string; role?: string; code?: string; retired?: boolean; managedPerson?: boolean; coveredBy?: string; replaces?: string; continuousAbsence?: boolean; staffingPeriod?: { id: string; start: string; end: string | null } }>;
   lessons: Record<string, Lesson>;
   classes?: string[];
   receptions?: Reception[];
@@ -21,8 +21,6 @@ type Orari = { generation?: number; effective: string | null; day: string; basis
 type Draft = { _generation?: number; teacher: string; start: string; end: string; cells: Record<string, Lesson | null>; links: string[][]; basis: string; reset: boolean };
 type Impact = { generation?: number; token: string; overlaps?: { day: string; key: string; message: string }[]; days: { day: string; assignments: string[]; issues: { key: string; message: string }[] }[] };
 type Deletion = { record: Override; basis: string; impact: Impact };
-type NameOverride = { name: string; originalName: string };
-type NameDraft = NameOverride & { _generation?: number; teacher: string; previous: NameOverride | null };
 const DAY_LABELS: Record<string, string> = { lun: 'Lun', mar: 'Mar', mer: 'Mer', gio: 'Gio', ven: 'Ven' };
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date());
 const dateLabel = (s: string) => s.split('-').reverse().join('/');
@@ -78,8 +76,6 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'teachers' | 'classes'>('teachers');
   const [draft, setDraft] = useState<Draft>();
-  const [nameDraft, setNameDraft] = useState<NameDraft>();
-  const [nameStatus, setNameStatus] = useState('');
   const [impact, setImpact] = useState<Impact>();
   const [deletion, setDeletion] = useState<Deletion>();
   const [busy, setBusy] = useState(false);
@@ -103,9 +99,9 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
       if (table) window.scrollBy({ top: table.getBoundingClientRect().top - anchor.top, behavior: 'instant' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [draft?.teacher, nameDraft?.teacher]);
+  }, [draft?.teacher]);
   const [groupDirty, setGroupDirty] = useState(false);
-  const dirty = !!draft || !!nameDraft || groupDirty;
+  const dirty = !!draft || groupDirty;
   const endpoint = (day: string) => 'orari?' + new URLSearchParams({ day });
   const { refresh: quietRefresh, enter, invalidate: invalidateRefresh, loading, ready, loadError } = useQuietRefresh(
     () => api<Orari>(endpoint(viewDay)),
@@ -148,32 +144,11 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
     return q ? grids.filter(g => norm(teacherSearchText(g)).includes(q)) : grids;
   }, [grids, query]);
   const name = (id: string) => data?.dataset.teachers[id]?.name || id;
-  const discard = () => { rememberTimetable(draft?.teacher || nameDraft?.teacher); setClassEdit(undefined); request.current++; baseline.current = undefined; setDraft(undefined); setNameDraft(undefined); setImpact(undefined); setDeletion(undefined); setDrag(undefined); setGroupDirty(false); setError(''); };
-  const beginName = (teacher: string) => {
-    if (!data || !ready || data.day !== viewDay || busy || groupDirty || (dirty && !window.confirm('Scartare la bozza corrente?'))) return;
-    discard(); setNameStatus('');
-    rememberTimetable(teacher);
-    const previous = data.dataset.teachers[teacher].nameOverride || null;
-    setNameDraft({ _generation: data.generation, teacher, previous, name: previous?.name || '', originalName: previous?.originalName || '' });
-  };
-  const saveName = async (remove = false) => {
-    if (!nameDraft || busy || !ready) return;
-    setBusy(true); setError(''); setNameStatus('');
-    try {
-      invalidateRefresh();
-      await api('orari/name', { _generation: nameDraft._generation, teacher: nameDraft.teacher, previous: nameDraft.previous,
-        value: remove ? null : { name: nameDraft.name, originalName: nameDraft.originalName } });
-      rememberTimetable(nameDraft.teacher); setNameDraft(undefined);
-      setNameStatus(remove ? 'Nome importato ripristinato.' : 'Nome aggiornato.');
-      try { await quietRefresh(); } catch { setError('Nome salvato. Impossibile aggiornare i dati: usa Riprova.'); }
-    } catch (e) { setError(String(e)); }
-    finally { setBusy(false); }
-  };
+  const discard = () => { rememberTimetable(draft?.teacher); setClassEdit(undefined); request.current++; baseline.current = undefined; setDraft(undefined); setImpact(undefined); setDeletion(undefined); setDrag(undefined); setGroupDirty(false); setError(''); };
   const begin = (teacher: string) => {
     if (!data || !ready || data.day !== viewDay || busy || groupDirty || (dirty && !window.confirm('Scartare la bozza corrente?'))) return;
     rememberTimetable(teacher);
     setClassEdit(undefined);
-    setNameDraft(undefined); setNameStatus('');
     const current = activeOverride(data.overrides || [], teacher, viewDay, data.dataset.teachers[teacher]?.replaces ? data.dataset.teachers[teacher].staffingPeriod?.id : undefined);
     const next = { _generation: data.generation, teacher, start: viewDay, end: current?.end || '', cells: week(data.dataset, teacher), links: (current?.groups || []).map(g => Object.keys(g.before)).filter(g => g.length > 1), basis: data.basis, reset: false };
     baseline.current = next;
@@ -294,14 +269,13 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
       <span className="sub">Salva o annulla le modifiche prima di esportare.</span>
       </>}
     </div>
-    {view === 'teachers' && <div inert={!ready || busy || !!draft || !!nameDraft}><StudentGroupEditor key={viewDay} api={api} day={viewDay} onDirty={setGroupDirty} onSaved={async () => { invalidateRefresh(); await quietRefresh(); }} /></div>}
+    {view === 'teachers' && <div inert={!ready || busy || !!draft}><StudentGroupEditor key={viewDay} api={api} day={viewDay} onDirty={setGroupDirty} onSaved={async () => { invalidateRefresh(); await quietRefresh(); }} /></div>}
     <div className="orari-legend" aria-label="Legenda sedi">
       <span className="campus-centrale"><i aria-hidden="true" />C · Centrale</span>
       <span className="campus-succursale"><i aria-hidden="true" />S · Succursale</span>
       <span className="campus-unknown"><i aria-hidden="true" />? · Sede ignota</span>
     </div>
     {error && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}
-    {nameStatus && <p className="ui-notice" role="status">{nameStatus}</p>}
     <LoadingRegion pending={loading || busy} label={busy ? "Elaborazione…" : undefined} blocked={!ready || busy || exporting} error={loadError} retry={() => void quietRefresh().catch(() => {})}>
     {view === 'classes' ? <ClassTimetables dataset={data?.dataset} query={query} scope={viewDay} ready={ready && data?.day === viewDay} /> : <>
     {data && !filtered.length && <p>Nessun docente trovato.</p>}
@@ -318,26 +292,12 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
       const marker = current?.groups.length ? current : upcoming;
       const review = current?.groups.some(group => group.conflicts.some(c => !c.effective || c.effective <= viewDay));
       return <div className={'ui-surface orari-card' + (editing ? ' orari-editing' : '') + (staffing?.continuousAbsence || staffing?.coveredBy ? ' orari-absent-original' : '')} key={g.id}>
-        <div className="orari-card-header"><h3>{staffing?.replaces && <><del>{name(staffing.replaces)}</del>{' → '}</>}{g.importedName && <><del className="orari-imported-name">{g.importedName}</del>{' '}</>}{g.name} <small>{g.code}</small></h3><div className="orari-card-actions">
+        <div className="orari-card-header"><h3>{staffing?.replaces && <><del>{name(staffing.replaces)}</del>{' → '}</>}{g.name} <small>{g.code}</small></h3><div className="orari-card-actions">
           {marker && <span className="orari-modified">MODIFICATO · dal {dateLabel(marker.start)}{marker.end ? ` al ${dateLabel(marker.end)}` : ''}{marker.start > viewDay ? ' · programmato' : ''}</span>}
           {review && <span className="orari-review">Da verificare</span>}
           <button className="ui-button" disabled={busy || editing || (!!managed && !staffing?.replaces)} onClick={() => begin(g.id)} aria-label={`Modifica orario di ${g.name}`}>Modifica orario</button>
-          <button className="ui-button" disabled={busy || !!managed} onClick={() => beginName(g.id)} aria-label={`Modifica nome di ${g.name}`}>Modifica nome</button>
         </div></div>
         {managed && <p className="orari-staffing-status">{staffing?.continuousAbsence && 'Assenza prolungata · '}{staffing?.coveredBy ? `Coperto da ${name(staffing.coveredBy)}` : staffing?.replaces ? `Supplente di ${name(staffing.replaces)}` : 'Identità personale'}{staffing?.staffingPeriod && ` · dal ${dateLabel(staffing.staffingPeriod.start)}${staffing.staffingPeriod.end ? ` al ${dateLabel(staffing.staffingPeriod.end)}` : ' · in corso'}`} · Gestito in Amministrazione</p>}
-        {nameDraft?.teacher === g.id && <form className="orari-name-editor" aria-label={`Modifica nome di ${g.name}`} onSubmit={e => { e.preventDefault(); void saveName(); }}>
-          <p className="sub">Nome importato: {data?.dataset.teachers[g.id].importedName || g.name}</p>
-          <div className="orari-name-fields">
-            <label>Nome da mostrare<input autoFocus required maxLength={200} value={nameDraft.name} disabled={busy} onChange={e => setNameDraft({ ...nameDraft, name: e.target.value })} /></label>
-            <label>Docente originale<input required maxLength={200} value={nameDraft.originalName} disabled={busy} onChange={e => setNameDraft({ ...nameDraft, originalName: e.target.value })} /></label>
-          </div>
-          <p className="sub">Cambia solo il nome, anche nelle giornate passate. Permessi e recuperi restano sullo stesso conto.</p>
-          <div className="orari-name-actions">
-            <button className="ui-button ui-button-primary" disabled={busy || !nameDraft.name.trim() || !nameDraft.originalName.trim()}>{busy ? <Loading label="Salvataggio…" reserve="Salva nome" /> : 'Salva nome'}</button>
-            {nameDraft.previous && <button type="button" className="ui-button" disabled={busy} onClick={() => void saveName(true)}>Rimuovi nome personalizzato</button>}
-            <button type="button" className="ui-button" disabled={busy} onClick={() => { rememberTimetable(g.id); setNameDraft(undefined); setError(''); }}>Annulla</button>
-          </div>
-        </form>}
         {!!availableHours.length && <p className="orari-cdc">Disponibilità supplenze: {Math.round(enabledHours / availableHours.length * 100)}% · {enabledHours}/{availableHours.length} ore</p>}
         {g.cdcName && <p className="orari-cdc" title={`${g.cdc ? g.cdc + ' · ' : ''}${g.cdcName}`}>{g.cdc ? `${g.cdc} · ` : ''}{g.cdcName}</p>}
         {!!records.length && <details className="orari-history" open={!!upcoming || editing}><summary>Modifiche salvate ({records.length})</summary>{records.map(r => <div className="orari-history-row" key={r.id}><button disabled={busy || editing} onClick={() => { if (r.start === viewDay) { begin(g.id); } else { discard(); setViewDay(r.start); } }}>{r.reset ? 'Ripristino' : 'Modifica'} dal {dateLabel(r.start)}{r.end ? ` al ${dateLabel(r.end)}` : ''}</button><button className="ui-button" disabled={busy} aria-label={`Elimina modifica di ${g.name} dal ${dateLabel(r.start)}`} onClick={() => remove(r)}>Elimina</button></div>)}</details>}

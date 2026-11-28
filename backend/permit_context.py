@@ -5,7 +5,7 @@ from .domain import SITES
 
 def project(dataset, names):
     teachers = teacher_names.teachers(dataset['teachers'], names)
-    fields = ('id', 'name', 'code', 'role', 'importedName', 'retired', 'unavailable')
+    fields = ('id', 'name', 'code', 'role', 'retired', 'unavailable')
     hours, sites = {}, {}
     for key, lesson in dataset['lessons'].items():
         teacher, weekday, hour = key.split('|')

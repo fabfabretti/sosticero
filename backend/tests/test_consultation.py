@@ -95,8 +95,7 @@ class ConsultationApiTest(unittest.TestCase):
         self.assertEqual(self.client.get('/api/export').json(), before)
 
     def test_effective_timetable_and_display_names(self):
-        value = dict(name='Nome corretto', originalName='pot')
-        self.client.post('/api/orari/name', json=dict(teacher='pot', value=value, previous=None)).raise_for_status()
+        self.client.post('/api/teacher-name', json=dict(teacher='pot', name='Nome corretto (pot)', previous='pot')).raise_for_status()
         revised = copy.deepcopy(self.raw)
         next(l for l in revised['orario'] if l['docente'] == 'pot')['sede'] = 'succursale'
         import_version(self.client, revised, effective='2026-10-19').raise_for_status()

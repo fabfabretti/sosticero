@@ -140,17 +140,21 @@ def create_app(path=None, seed=None):
             value['_appointments'] = store.read(db, 'teacherAppointments', appointments.empty())
         return value
 
-    def name_overrides(db):
-        return store.read(db, 'teacherNameOverrides', teacher_names.empty())
+    def canonical_names(db):
+        return store.read(db, 'teacherNames', teacher_names.empty())
 
     def presented(db, ds):
-        return teacher_names.dataset(ds, name_overrides(db))
+        return teacher_names.dataset(ds, canonical_names(db))
 
     def write_history(db, value):
         state = store.read(db, 'state', EMPTY)
         for day in state['asg']:
             campus_notices.reconcile(timetables.dataset(value, day), state, day)
         store.write(db, 'state', state)
+        names = canonical_names(db)
+        for identifier, teacher in appointments.catalog(value).items():
+            names['teachers'].setdefault(identifier, teacher['name'])
+        store.write(db, 'teacherNames', names)
         store.write(db, 'timetables', {k: v for k, v in value.items() if not k.startswith('_')})
         store.write(db, 'timetableOverrides', value.get('_overrides', overrides.empty()))
 
@@ -165,6 +169,7 @@ def create_app(path=None, seed=None):
             if ds and read_history(db) is None:
                 store.write(db, 'timetables', timetables.baseline(ds))
             history = read_history(db)
+            teacher_names.migrate_canonical(store, db, history)
             if history and store.read(db, 'teacherQualificationsVersion') is None:
                 config = store.read(db, 'paidFinance', paid_finance.empty())
                 paid_finance.initialize_qualifications(history, config, datetime.now(ZoneInfo('Europe/Rome')).date().isoformat())
@@ -307,7 +312,7 @@ def create_app(path=None, seed=None):
             facts = store.read(db, 'statistics', statistics.empty())
             state = store.read(db, 'state', EMPTY)
             history = read_history(db)
-            teachers = teacher_names.teachers(appointments.catalog(history), name_overrides(db)) if history else {}
+            teachers = teacher_names.teachers(appointments.catalog(history), canonical_names(db)) if history else {}
             if history:
                 today = datetime.now(ZoneInfo('Europe/Rome')).date().isoformat()
                 days = appointments.absence_dates(history, today)
@@ -323,7 +328,7 @@ def create_app(path=None, seed=None):
             result = paid.report(read_history(db), state, selected)
             result['finance'] = paid_finance.summary(state, store.read(db, 'paidFinance', paid_finance.empty()))
             accounts, _ = identities.authors()
-            result['teachers'] = teacher_names.teachers(result['teachers'], name_overrides(db))
+            result['teachers'] = teacher_names.teachers(result['teachers'], canonical_names(db))
             for cell in result['cells']:
                 for teacher in cell['teachers']:
                     teacher['name'] = result['teachers'][teacher['id']]['name']
@@ -340,7 +345,7 @@ def create_app(path=None, seed=None):
             db.execute('BEGIN')
             history = read_history(db)
             config = store.read(db, 'paidFinance', paid_finance.empty())
-            teachers = teacher_names.teachers(appointments.catalog(history), name_overrides(db)) if history else {}
+            teachers = teacher_names.teachers(appointments.catalog(history), canonical_names(db)) if history else {}
             return dict(config=config, teachers=teachers, expected={'paidFinance': concurrency.digest(config)})
 
     @app.post('/api/paid-finance')
@@ -499,7 +504,7 @@ def create_app(path=None, seed=None):
     def portal_people():
         with store.connect() as db:
             history = read_history(db)
-            return teacher_names.teachers(appointments.catalog(history), name_overrides(db)) if history else {}
+            return teacher_names.teachers(appointments.catalog(history), canonical_names(db)) if history else {}
 
     @app.get('/api/teacher-access')
     def list_teacher_access():
@@ -584,7 +589,7 @@ def create_app(path=None, seed=None):
             if not history:
                 return dict(document=appointments.empty(), revision=timetables.digest(appointments.empty()), people={}, sources={}, classCodes=CDC_NAMES, dataset=None)
             resolved = timetables.dataset(history, viewed)
-            return dict(document=history['_appointments'], revision=timetables.digest(history['_appointments']), people=teacher_names.teachers(resolved['teachers'], name_overrides(db)), classCodes=CDC_NAMES,
+            return dict(document=history['_appointments'], revision=timetables.digest(history['_appointments']), people=teacher_names.teachers(resolved['teachers'], canonical_names(db)), classCodes=CDC_NAMES,
                         sources={i: t for v in history['versions'] for i, t in v['dataset']['teachers'].items()},
                         dataset=resolved)
 
@@ -651,6 +656,10 @@ def create_app(path=None, seed=None):
                 campus_notices.reconcile(after_dataset(day), state, day)
             store.write(db, 'state', state)
             store.write(db, 'teacherAppointments', result['document'])
+            names = canonical_names(db)
+            for identifier, teacher in appointments.catalog(history).items():
+                names['teachers'].setdefault(identifier, teacher['name'])
+            store.write(db, 'teacherNames', names)
             finance = store.read(db, 'paidFinance', paid_finance.empty())
             finance['overrides'].update(data.get('qualifications', {}))
             paid_finance.initialize_qualifications(history, finance, datetime.now(ZoneInfo('Europe/Rome')).date().isoformat())
@@ -671,7 +680,7 @@ def create_app(path=None, seed=None):
                 ds, effective = store.read(db, 'dataset'), None
                 if ds is None:
                     raise ValueError('Carica prima un orario.')
-            labels = name_overrides(db)
+            labels = canonical_names(db)
             ds = dict(ds, receptions=receptions.on_day(store.read(db, 'receptions', receptions.empty()), viewed))
             hour_types = merge_types(ds, store.read(db, 'hourTypes', {}))
             records = deepcopy(history.get('_overrides', overrides.empty())['records']) if history else []
@@ -771,7 +780,7 @@ def create_app(path=None, seed=None):
         if date.fromisoformat(effective).isoformat() != effective:
             raise ValueError('Decorrenza non valida.')
         ds, state = load(db, effective)
-        reviewed, entries, ready = receptions.review(receptions.parse(data.get('file')), ds['teachers'], name_overrides(db), data.get('choices', {}))
+        reviewed, entries, ready = receptions.review(receptions.parse(data.get('file')), ds['teachers'], canonical_names(db), data.get('choices', {}))
         history = read_history(db)
         proposed = receptions.replace(history['_receptions'], effective, entries)
         receptions.validate(proposed, teacher_names.catalog(history))
@@ -790,7 +799,7 @@ def create_app(path=None, seed=None):
         # Background Sheets polling must not expire a reviewed reception import.
         documents = db.execute('''SELECT key, value FROM documents
             WHERE key IN ('dataset', 'timetables', 'timetableOverrides', 'receptions',
-                          'teacherNameOverrides', 'teacherAppointments', 'hourTypes', 'state', 'statistics')
+                          'teacherNames', 'teacherAppointments', 'hourTypes', 'state', 'statistics')
             ORDER BY key''').fetchall()
         token = timetables.digest([documents, {k: v for k, v in data.items() if k not in ('token', 'confirm')}])
         teachers = {i: t['name'] for i, t in presented(db, ds)['teachers'].items() if not t.get('retired')}
@@ -823,30 +832,27 @@ def create_app(path=None, seed=None):
             store.write(db, 'statistics', updated)
         return dict(ok=True, backup=snapshot)
 
-    @app.post('/api/orari/name')
+    @app.post('/api/teacher-name')
     def save_teacher_name(data: dict):
-        if set(data) != {'teacher', 'value', 'previous'} or not isinstance(data['teacher'], str):
+        if set(data) != {'teacher', 'name', 'previous'} or not isinstance(data['teacher'], str):
             raise ValueError('Modifica nome non valida.')
-        identifier, value = data['teacher'], data['value']
         with store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             history = read_history(db)
-            if identifier in history['_appointments']['people']:
-                raise ValueError('Identità personale gestita in Amministrazione.')
-            catalog = teacher_names.catalog(history)
+            catalog = appointments.catalog(history) if history else {}
+            identifier = data['teacher']
             if identifier not in catalog:
                 raise ValueError('Docente non valido.')
-            document = name_overrides(db)
-            if document['teachers'].get(identifier) != data['previous']:
-                raise HTTPException(409, 'Nome modificato da un altro utente. Ricarica gli orari.')
-            if value is None:
-                document['teachers'].pop(identifier, None)
-            else:
-                if not isinstance(value, dict) or set(value) != {'name', 'originalName'} or any(not isinstance(v, str) for v in value.values()):
-                    raise ValueError('Nome personalizzato non valido.')
-                document['teachers'][identifier] = {k: v.strip() for k, v in value.items()}
-            teacher_names.validate(document, catalog)
-            store.write(db, 'teacherNameOverrides', document)
+            document = canonical_names(db)
+            current = document['teachers'].get(identifier, catalog[identifier]['name'])
+            if current != data['previous']:
+                raise HTTPException(409, 'Nome modificato da un altro utente. Ricarica i dati.')
+            name = data['name']
+            if not isinstance(name, str):
+                raise ValueError('Nome non valido.')
+            document['teachers'][identifier] = name.strip()
+            teacher_names.validate_canonical(document, set(catalog))
+            store.write(db, 'teacherNames', document)
         return {'ok': True}
 
     def override_plan(db, data):
@@ -963,7 +969,7 @@ def create_app(path=None, seed=None):
         with store.connect() as db:
             db.execute('BEGIN')
             history = read_history(db)
-            names = name_overrides(db)
+            names = canonical_names(db)
             if history:
                 versions = permit_context.versions(history, names)
                 today = datetime.now(ZoneInfo('Europe/Rome')).date().isoformat()
@@ -1215,7 +1221,7 @@ def create_app(path=None, seed=None):
         with store.connect() as db:
             ds, state = load(db, day.isoformat())
             rules = policies(db, ds)
-            labels = teacher_names.teachers(ds['teachers'], name_overrides(db))
+            labels = teacher_names.teachers(ds['teachers'], canonical_names(db))
         return [dict(c, name=labels[c['id']]['name'])
                 for c in consultation(ds, state, day.isoformat(), hour, campus, rules)]
 
@@ -1224,7 +1230,7 @@ def create_app(path=None, seed=None):
         with store.connect() as db:
             ds, state = load(db, day.isoformat())
             rules = policies(db, ds)
-            labels = teacher_names.teachers(ds['teachers'], name_overrides(db))
+            labels = teacher_names.teachers(ds['teachers'], canonical_names(db))
         row = next((r for r in rows(ds, state, day.isoformat()) if r['k'] == key), None)
         if not row:
             raise ValueError('Supplenza non presente.')
@@ -1358,32 +1364,40 @@ def create_app(path=None, seed=None):
             facts = store.read(db, 'statistics', statistics.empty())
             history = read_history(db)
             images = attachments.export(db, state)
-            labels = name_overrides(db)
+            labels = canonical_names(db)
             finance = store.read(db, 'paidFinance', paid_finance.empty())
-        return dict(schema=13, teacherQualificationsVersion=1, studentGroupHours=history['_studentGroups'], paidFinance=finance, teacherAppointments=history['_appointments'], receptions=history['_receptions'], teacherNameOverrides=labels, timetables={k: v for k, v in history.items() if not k.startswith('_')}, timetableOverrides=history['_overrides'], attachments=images, datasetId='v1:'+','.join(sorted(ds['teachers'])), hourTypes=rules, statistics=facts, **state)
+        return dict(schema=14, teacherQualificationsVersion=1, studentGroupHours=history['_studentGroups'], paidFinance=finance, teacherAppointments=history['_appointments'], receptions=history['_receptions'], teacherNames=labels, timetables={k: v for k, v in history.items() if not k.startswith('_')}, timetableOverrides=history['_overrides'], attachments=images, datasetId='v1:'+','.join(sorted(ds['teachers'])), hourTypes=rules, statistics=facts, **state)
 
     @app.post('/api/import')
     def import_state(data: dict, preview: bool = False):
         with store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            history = timetables.validate(data.get('timetables'), data.get('teacherAppointments') if data.get('schema') in (10, 11, 12, 13) else None) if data.get('schema') in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13) else read_history(db)
-            history['_appointments'] = appointments.validate(data.get('teacherAppointments', appointments.empty()) if data.get('schema') in (10, 11, 12, 13) else appointments.empty(), history)
+            history = timetables.validate(data.get('timetables'), data.get('teacherAppointments') if data.get('schema') in (10, 11, 12, 13, 14) else None) if data.get('schema') in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14) else read_history(db)
+            history['_appointments'] = appointments.validate(data.get('teacherAppointments', appointments.empty()) if data.get('schema') in (10, 11, 12, 13, 14) else appointments.empty(), history)
             retained = store.read(db, 'timetableOverrides', overrides.empty())
             rules = validate_types(data['hourTypes']) if 'hourTypes' in data else None
-            document = overrides.validate(data.get('timetableOverrides'), history, rules) if data.get('schema') in (5, 6, 7, 8, 9, 10, 11, 12, 13) else retained
+            document = overrides.validate(data.get('timetableOverrides'), history, rules) if data.get('schema') in (5, 6, 7, 8, 9, 10, 11, 12, 13, 14) else retained
             document, restore_review = overrides.reconcile(document, history)
             history['_overrides'] = document
-            reception_document = receptions.validate(data.get('receptions', receptions.empty()) if data.get('schema') in (7, 8, 9, 10, 11, 12, 13) else receptions.empty(), teacher_names.catalog(history))
-            history['_studentGroups'] = student_groups.validate(data.get('studentGroupHours')) if data.get('schema') == 13 else store.read(db, 'studentGroupHours', student_groups.empty())
+            reception_document = receptions.validate(data.get('receptions', receptions.empty()) if data.get('schema') in (7, 8, 9, 10, 11, 12, 13, 14) else receptions.empty(), teacher_names.catalog(history))
+            history['_studentGroups'] = student_groups.validate(data.get('studentGroupHours')) if data.get('schema') in (13, 14) else store.read(db, 'studentGroupHours', student_groups.empty())
             history['_receptions'] = reception_document
-            labels = teacher_names.validate(data.get('teacherNameOverrides') if data.get('schema') in (6, 7, 8, 9, 10, 11, 12, 13) else name_overrides(db), teacher_names.catalog(history))
-            if data.get('schema') not in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
+            if data.get('schema') == 14:
+                labels = teacher_names.validate_canonical(data.get('teacherNames'), teacher_names.catalog(history))
+            elif data.get('schema') in (6, 7, 8, 9, 10, 11, 12, 13):
+                labels = teacher_names.canonical_from_legacy(history, data.get('teacherNameOverrides'))
+            else:
+                labels = canonical_names(db)
+                for identifier, teacher in appointments.catalog(history).items():
+                    labels['teachers'].setdefault(identifier, teacher['name'])
+                teacher_names.validate_canonical(labels, teacher_names.catalog(history))
+            if data.get('schema') not in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
                 ds, _ = load(db)
-            if data.get('schema') in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
+            if data.get('schema') in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
                 ds = timetables.dataset(history, datetime.now(ZoneInfo('Europe/Rome')).date().isoformat())
             identifier = data.get('datasetId')
-            compatible = identifier == 'v1:'+','.join(sorted(ds['teachers'])) if data.get('schema') in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13) else isinstance(identifier, str) and identifier.startswith('v1:') and set(identifier[3:].split(',')) <= set(ds['teachers'])
-            if type(data.get('schema')) is not int or data['schema'] not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13) or not compatible:
+            compatible = identifier == 'v1:'+','.join(sorted(ds['teachers'])) if data.get('schema') in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14) else isinstance(identifier, str) and identifier.startswith('v1:') and set(identifier[3:].split(',')) <= set(ds['teachers'])
+            if type(data.get('schema')) is not int or data['schema'] not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14) or not compatible:
                 raise ValueError('Archivio non compatibile.')
             from copy import deepcopy
             state = deepcopy({k: data.get(k, {}) for k in EMPTY})
@@ -1468,7 +1482,7 @@ def create_app(path=None, seed=None):
                 return dict(overrides=restore_review)
             identities.generation(advance=True)
             attachments.import_images(db, state, data, data['schema'])
-            if data['schema'] in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
+            if data['schema'] in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
                 write_history(db, history)
                 store.write(db, 'dataset', history['versions'][0]['dataset'])
             if rules is not None:
@@ -1476,7 +1490,7 @@ def create_app(path=None, seed=None):
             store.write(db, 'state', state)
             store.write(db, 'statistics', facts)
             store.write(db, 'timetableOverrides', document)
-            store.write(db, 'teacherNameOverrides', labels)
+            store.write(db, 'teacherNames', labels)
             store.write(db, 'studentGroupHours', history['_studentGroups'])
             store.write(db, 'receptions', reception_document)
             store.write(db, 'teacherAppointments', history['_appointments'])

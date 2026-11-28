@@ -121,7 +121,7 @@ class AvailabilityApiTest(unittest.TestCase):
             client = TestClient(create_app(path))
             self.assertEqual(client.get('/api/stats/availability').status_code, 422)
             client.post('/api/timetable', json=fixture()).raise_for_status()
-            client.post('/api/orari/name', json=dict(teacher='pot', value=dict(name='Nome corretto', originalName='pot'), previous=None)).raise_for_status()
+            client.post('/api/teacher-name', json=dict(teacher='pot', name='Nome corretto (pot)', previous='pot')).raise_for_status()
             def snapshot():
                 with closing(sqlite3.connect(path)) as db:
                     return db.execute('SELECT * FROM documents ORDER BY key').fetchall()

@@ -15,10 +15,11 @@ export function TeacherAccess({ onCreate, onDirtyChange, qualifications, qualifi
   const [drafts, setDrafts] = useState<Record<string, Access>>({});
   const [editing, setEditing] = useState(false), [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all');
+  const [nameEdit, setNameEdit] = useState<{ person: string; previous: string; name: string }>();
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
   const [reveal, setReveal] = useState<IssuedPin[]>([]);
   const running = useRef(false), alive = useRef(true), pinPanel = useRef<HTMLElement>(null), toolbar = useRef<HTMLDivElement>(null);
-  const dirtyCount = Object.keys(drafts).length, dirty = dirtyCount > 0, guarded = dirty || reveal.length > 0;
+  const dirtyCount = Object.keys(drafts).length, dirty = dirtyCount > 0, guarded = dirty || reveal.length > 0 || !!nameEdit;
   const accessFor = (id: string) => view?.accounts[id] || empty(id);
   const people = Object.values(view?.people || {}).sort((a,b) => a.name.localeCompare(b.name, 'it'));
   const visible = people.filter(p => {
@@ -59,6 +60,15 @@ export function TeacherAccess({ onCreate, onDirtyChange, qualifications, qualifi
     window.addEventListener('beforeunload', unload); document.addEventListener('click', navigate, true);
     return () => { window.removeEventListener('beforeunload', unload); document.removeEventListener('click', navigate, true); };
   }, [guarded]);
+  const saveName = async () => {
+    if (!nameEdit || running.current) return;
+    running.current = true; setBusy(true); setError(''); setMessage('');
+    try {
+      await requestApi('teacher-name', { teacher: nameEdit.person, previous: nameEdit.previous, name: nameEdit.name });
+      setNameEdit(undefined); await load(); setMessage('Nome docente aggiornato.');
+    } catch (e) { setError(String(e)); }
+    finally { running.current = false; setBusy(false); }
+  };
   const changeEmail = (person: string, email: string) => {
     setMessage('');
     setDrafts(old => {
@@ -127,7 +137,7 @@ export function TeacherAccess({ onCreate, onDirtyChange, qualifications, qualifi
       <div className="teacher-access-table"><table><caption>{visible.length} di {people.length} docenti{editing ? ' · Solo le email sono in modifica' : ' · Stato salvato degli accessi'}</caption><thead><tr><th><input type="checkbox" aria-label="Seleziona tutti i docenti visibili con email" ref={node => { if (node) node.indeterminate = selectedVisible > 0 && selectedVisible < selectable.length; }} disabled={busy || editing} checked={visible.some(p => accessFor(p.id).email) && visible.filter(p => accessFor(p.id).email).every(p => selected.includes(p.id))} onChange={e => setSelected(e.target.checked ? visible.filter(p => accessFor(p.id).email).map(p => p.id) : [])} /></th><th>Docente</th><th>Qualifica</th><th>Email di accesso</th><th>Stato</th><th>Azioni</th></tr></thead><tbody>
         {visible.map(p => {
           const saved = accessFor(p.id), access = drafts[p.id] || saved;
-          return <tr key={p.id}><td><input type="checkbox" aria-label={`Seleziona ${p.name}`} disabled={busy || editing || !saved.email} checked={selected.includes(p.id)} onChange={e => setSelected(old => e.target.checked ? [...old,p.id] : old.filter(id => id !== p.id))} /></td><th scope="row">{p.name}<small>{p.role}{p.classe_concorso && ` · ${p.classe_concorso}${view.classCodes?.[p.classe_concorso] ? ' — ' + view.classCodes[p.classe_concorso] : ''}`}</small></th>
+          return <tr key={p.id}><td><input type="checkbox" aria-label={`Seleziona ${p.name}`} disabled={busy || editing || !saved.email} checked={selected.includes(p.id)} onChange={e => setSelected(old => e.target.checked ? [...old,p.id] : old.filter(id => id !== p.id))} /></td><th scope="row">{nameEdit?.person === p.id ? <form onSubmit={e => { e.preventDefault(); void saveName(); }}><label>Nome docente<input autoFocus required maxLength={403} value={nameEdit.name} disabled={busy} onChange={e => setNameEdit({ ...nameEdit, name: e.target.value })} /></label><button className="ui-button" disabled={busy || !nameEdit.name.trim()}>Salva nome</button><button type="button" className="ui-button" disabled={busy} onClick={() => setNameEdit(undefined)}>Annulla</button></form> : <>{p.name} <button className="ui-button" disabled={busy || editing || !!nameEdit} onClick={() => setNameEdit({ person: p.id, previous: p.name, name: p.name })} aria-label={`Modifica nome di ${p.name}`}>Modifica nome</button></>}<small>{p.role}{p.classe_concorso && ` · ${p.classe_concorso}${view.classCodes?.[p.classe_concorso] ? ' — ' + view.classCodes[p.classe_concorso] : ''}`}</small></th>
             <td className="teacher-qualification"><select aria-label={`Qualifica di ${p.name}`} value={qualifications?.[p.id] || ''} disabled={busy || editing || qualificationBusy || !qualifications?.[p.id]} onChange={e => onQualificationChange?.(p.id, e.target.value as Qualification)}><option value="" disabled>Non disponibile</option><option value="laureato">Laureato</option><option value="diplomato">Diplomato</option></select></td>
             <td>{editing ? <input type="email" aria-label={`Email di accesso di ${p.name}`} autoComplete="off" maxLength={254} disabled={busy} value={access.email} onChange={e => changeEmail(p.id,e.target.value)} /> : <span>{saved.email || 'Email da inserire'}</span>}</td>
             <td><span className={'teacher-access-status' + (saved.enabled ? ' is-active' : '')}>{saved.enabled ? 'Attivo' : !saved.email ? 'Email mancante' : saved.hasPin ? 'Disattivato' : 'Da attivare'}</span></td>

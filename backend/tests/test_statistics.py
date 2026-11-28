@@ -222,7 +222,7 @@ class AbsenceBreakdownsTest(unittest.TestCase):
             updated = client.get('/api/stats', params=query).json()
             self.assertEqual(next(r for r in updated['absenceTypes'] if r['kind'] == 'last_minute')['percentage'], 100)
             self.assertEqual(client.get('/api/export').json()['statistics'], facts)
-            client.post('/api/orari/name', json=dict(teacher='absent', value=dict(name='Anna Rossi', originalName='assente'), previous=None)).raise_for_status()
+            client.post('/api/teacher-name', json=dict(teacher='absent', name='Anna Rossi (assente)', previous='absent')).raise_for_status()
             self.assertEqual(client.get('/api/stats', params=query).json()['teacherAbsences'][0]['name'], 'Anna Rossi (assente)')
             changed = fixture()
             changed['docenti'] = [t for t in changed['docenti'] if t['id'] != 'absent']

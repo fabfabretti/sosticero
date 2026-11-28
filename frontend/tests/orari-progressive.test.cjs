@@ -69,13 +69,9 @@ test('first grids are usable, complete search and PDF work before all batches mo
 
 test('drafts survive appends and obsolete date/filter/unmount work is cancelled',async()=>{
   const s=screen();s.nodes();await settle();s.nodes();
-  s.nodes().find(n=>n.props?.['aria-label']==='Modifica nome di Teacher 00').props.onClick();
-  const editor=s.nodes().find(n=>n.type==='form'&&n.props['aria-label']==='Modifica nome di Teacher 00');
-  assert.ok(editor);
-  const inputs=s.nodes().filter(n=>n.type==='input'&&n.props.value==='');
-  inputs.at(-2).props.onChange({target:{value:'Draft name'}});
-  const input=()=>s.nodes().find(n=>n.type==='input'&&n.props.value==='Draft name');
-  assert.ok(input());s.tick();assert.equal(tables(s).length,12);assert.ok(input());
+  s.nodes().find(n=>n.props?.['aria-label']==='Modifica orario di Teacher 00').props.onClick();
+  assert.ok(s.nodes().some(n=>n.props?.['aria-label']==='Orario di Teacher 00'));
+  s.tick(); assert.equal(tables(s).length,12);
   assert.equal(s.nodes().find(n=>n.type==='button'&&n.props.children==='Scarica PDF completo').props.disabled,true);
   search(s,'Teacher 00');assert.equal(tables(s).length,1);assert.equal(s.timers.size,0);
   search(s,'');s.nodes();assert.equal(s.timers.size,1);

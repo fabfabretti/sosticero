@@ -288,7 +288,7 @@ class PersistenceTest(unittest.TestCase):
         self.client=TestClient(create_app(self.path))
         d=self.client.get('/api/day/'+DAY).json()
         self.assertEqual(d['state']['asg'][DAY]['absent|2|1A']['v'],'blank')
-        self.assertEqual(d['dataset']['teachers']['blank']['name'],'Renamed')
+        self.assertEqual(d['dataset']['teachers']['blank']['name'],'blank')
         self.assertEqual(d['issues'],[])
         self.post('entries',day=DAY,group='abs',id='blank',hours=[2])
         self.assertEqual(len(self.client.get('/api/day/'+DAY).json()['issues']),1)
