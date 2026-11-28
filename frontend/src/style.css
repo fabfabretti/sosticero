@@ -762,6 +762,7 @@ a { color: var(--text); }
 .teacher-access-table small { display: block; font-weight: normal; margin-top: 5px; }
 .teacher-access-table label, .teacher-access-filter { display: flex; gap: 8px; align-items: center; min-height: 44px; }
 .teacher-access-table button { white-space: nowrap; }
+.teacher-qualification select { min-height: 44px; max-width: 100%; }
 
 .teacher-pin { padding: 20px; margin: 18px 0; }
 .teacher-pin output { display: block; font: 600 28px monospace; letter-spacing: .15em; padding: 14px 0; }
@@ -793,7 +794,8 @@ a { color: var(--text); }
   .teacher-access-table tr { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
   .teacher-access-table th, .teacher-access-table td { border: 0; padding: 6px; }
   .teacher-access-table input[type=email] { min-width: 0; }
-  .teacher-access-table td:nth-child(3)::before { content: 'Email di accesso'; display: block; margin-bottom: 6px; }
+  .teacher-access-table td:nth-child(3)::before { content: 'Qualifica'; display: block; margin-bottom: 6px; }
+  .teacher-access-table td:nth-child(4)::before { content: 'Email di accesso'; display: block; margin-bottom: 6px; }
 }
 .teacher-date-nav .ui-field { width: auto; flex: 1 1 160px; max-width: 220px; }
 .testing-ribbon ~ .teacher-portal .teacher-portal-header { padding-right: 90px; }

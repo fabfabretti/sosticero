@@ -164,6 +164,18 @@ def create_app(path=None, seed=None):
             ds = store.read(db, 'dataset')
             if ds and read_history(db) is None:
                 store.write(db, 'timetables', timetables.baseline(ds))
+            history = read_history(db)
+            if history and store.read(db, 'teacherQualificationsVersion') is None:
+                config = store.read(db, 'paidFinance', paid_finance.empty())
+                paid_finance.initialize_qualifications(history, config, datetime.now(ZoneInfo('Europe/Rome')).date().isoformat())
+                state = store.read(db, 'state', EMPTY)
+                changed_prices = paid_finance.recalculate(history, state, config)
+                facts = store.read(db, 'statistics')
+                if changed_prices and facts is not None:
+                    store.write(db, 'statistics', timetables.sync(history, state, facts, list(state['asg'])))
+                store.write(db, 'paidFinance', config)
+                store.write(db, 'state', state)
+                store.write(db, 'teacherQualificationsVersion', 1)
             if ds and store.read(db, 'statistics') is None:
                 store.write(db, 'statistics', timetables.sync(read_history(db), store.read(db, 'state', EMPTY), statistics.empty(), reconstructed=True))
 
@@ -341,6 +353,8 @@ def create_app(path=None, seed=None):
             config = paid_finance.validate(data['config'], appointments.catalog(history) if history else {})
             current = store.read(db, 'paidFinance', paid_finance.empty())
             concurrency.check(data['expected'], {'records': {'paidFinance': concurrency.digest(current)}}, ['paidFinance'])
+            if config['overrides'] != current['overrides']:
+                raise ValueError('Modifica le qualifiche in Gestione docenti.')
             state = store.read(db, 'state', EMPTY)
             priced = paid_finance.recalculate(history, state, config)
             store.write(db, 'paidFinance', config)
@@ -348,6 +362,26 @@ def create_app(path=None, seed=None):
                 ds, _ = load(db)
                 save_state(db, ds, state, list(state['asg']))
             return dict(ok=True, priced=priced, unpriced=paid_finance.summary(state, config)['all']['unpriced'])
+
+    @app.post('/api/teacher-qualification')
+    def edit_teacher_qualification(data: dict):
+        if set(data) != {'person', 'qualification', 'expected'} or not isinstance(data['person'], str) or data['qualification'] not in paid_finance.CLASSES:
+            raise ValueError('Classificazione economica docente non valida.')
+        with store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            history = read_history(db)
+            if not history or data['person'] not in appointments.catalog(history):
+                raise ValueError('Docente non valido.')
+            config = store.read(db, 'paidFinance', paid_finance.empty())
+            concurrency.check(data['expected'], {'records': {'paidFinance': concurrency.digest(config)}}, ['paidFinance'])
+            config['overrides'][data['person']] = data['qualification']
+            state = store.read(db, 'state', EMPTY)
+            priced = paid_finance.recalculate(history, state, config)
+            store.write(db, 'paidFinance', config)
+            if priced:
+                ds, _ = load(db)
+                save_state(db, ds, state, list(state['asg']))
+            return dict(ok=True, priced=priced)
 
     @app.post('/api/paid-availability')
     def edit_paid(e: PaidAvailability, request: Request):
@@ -555,7 +589,7 @@ def create_app(path=None, seed=None):
                         dataset=resolved)
 
     def staffing_plan(db, data):
-        if set(data) - {'document', 'day', 'token', 'revision'}:
+        if set(data) - {'document', 'day', 'token', 'revision', 'qualifications'}:
             raise ValueError('Richiesta di gestione docenti non valida.')
         viewed = appointments.iso(data.get('day'))
         history = read_history(db)
@@ -565,8 +599,12 @@ def create_app(path=None, seed=None):
         state = store.read(db, 'state', EMPTY)
         facts = store.read(db, 'statistics', statistics.empty())
         result = appointments.preview(history, state, facts, data.get('document'), viewed)
+        qualifications = data.get('qualifications', {})
+        new_people = set(result['document']['people']) - set(history['_appointments']['people'])
+        if not isinstance(qualifications, dict) or set(qualifications) - new_people or any(v not in paid_finance.CLASSES for v in qualifications.values()):
+            raise ValueError('Classificazione economica docente non valida.')
         documents = db.execute("SELECT key,value FROM documents WHERE key NOT IN ('googleSheetsStatus','googleSheets') ORDER BY key").fetchall()
-        result['token'] = timetables.digest([documents, data['document'], viewed])
+        result['token'] = timetables.digest([documents, data['document'], viewed, qualifications])
         return history, state, facts, result
 
     @app.post('/api/staffing/preview')
@@ -613,6 +651,10 @@ def create_app(path=None, seed=None):
                 campus_notices.reconcile(after_dataset(day), state, day)
             store.write(db, 'state', state)
             store.write(db, 'teacherAppointments', result['document'])
+            finance = store.read(db, 'paidFinance', paid_finance.empty())
+            finance['overrides'].update(data.get('qualifications', {}))
+            paid_finance.initialize_qualifications(history, finance, datetime.now(ZoneInfo('Europe/Rome')).date().isoformat())
+            store.write(db, 'paidFinance', finance)
             store.write(db, 'statistics', updated)
             identities.generation(advance=True)
         return dict(ok=True)
@@ -1082,6 +1124,10 @@ def create_app(path=None, seed=None):
                 raise ValueError('Backup prima dell’importazione fallito. Nessun dato modificato: ' + str(exc)) from exc
             identities.generation(advance=True)
             write_history(db, proposed)
+            finance = store.read(db, 'paidFinance', paid_finance.empty())
+            paid_finance.initialize_qualifications(proposed, finance, datetime.now(ZoneInfo('Europe/Rome')).date().isoformat())
+            store.write(db, 'paidFinance', finance)
+            store.write(db, 'teacherQualificationsVersion', 1)
             if '_appointments' in proposed:
                 store.write(db, 'teacherAppointments', proposed['_appointments'])
             store.write(db, 'statistics', facts)
@@ -1300,7 +1346,7 @@ def create_app(path=None, seed=None):
             images = attachments.export(db, state)
             labels = name_overrides(db)
             finance = store.read(db, 'paidFinance', paid_finance.empty())
-        return dict(schema=13, studentGroupHours=history['_studentGroups'], paidFinance=finance, teacherAppointments=history['_appointments'], receptions=history['_receptions'], teacherNameOverrides=labels, timetables={k: v for k, v in history.items() if not k.startswith('_')}, timetableOverrides=history['_overrides'], attachments=images, datasetId='v1:'+','.join(sorted(ds['teachers'])), hourTypes=rules, statistics=facts, **state)
+        return dict(schema=13, teacherQualificationsVersion=1, studentGroupHours=history['_studentGroups'], paidFinance=finance, teacherAppointments=history['_appointments'], receptions=history['_receptions'], teacherNameOverrides=labels, timetables={k: v for k, v in history.items() if not k.startswith('_')}, timetableOverrides=history['_overrides'], attachments=images, datasetId='v1:'+','.join(sorted(ds['teachers'])), hourTypes=rules, statistics=facts, **state)
 
     @app.post('/api/import')
     def import_state(data: dict, preview: bool = False):
@@ -1397,7 +1443,13 @@ def create_app(path=None, seed=None):
             paid.metadata(state, ds['teachers'])
             paid_finance.validate_prices(state)
             finance = paid_finance.validate(data.get('paidFinance', paid_finance.empty()) if data['schema'] >= 11 else paid_finance.empty(), appointments.catalog(history))
+            if data.get('teacherQualificationsVersion') is not None and (type(data['teacherQualificationsVersion']) is not int or data['teacherQualificationsVersion'] != 1):
+                raise ValueError('Versione qualifiche non valida.')
             facts = statistics.validate(data['statistics'], lambda day: timetables.dataset(history, day), state) if 'statistics' in data else timetables.sync(history, state, statistics.empty(), reconstructed=True)
+            changed = paid_finance.initialize_qualifications(history, finance, datetime.now(ZoneInfo('Europe/Rome')).date().isoformat())
+            if changed or data.get('teacherQualificationsVersion') is None:
+                if paid_finance.recalculate(history, state, finance):
+                    facts = timetables.sync(history, state, facts, list(state['asg']))
             if preview:
                 return dict(overrides=restore_review)
             identities.generation(advance=True)
@@ -1415,6 +1467,7 @@ def create_app(path=None, seed=None):
             store.write(db, 'receptions', reception_document)
             store.write(db, 'teacherAppointments', history['_appointments'])
             store.write(db, 'paidFinance', finance)
+            store.write(db, 'teacherQualificationsVersion', 1)
         return {'ok': True, 'overrides': restore_review}
 
     @app.post('/api/import/preview')

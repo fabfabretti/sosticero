@@ -13,7 +13,9 @@ type Document = { schema: number; people: Record<string, Person>; sources: Recor
 type Dataset = { teachers: Record<string, Person>; lessons: Record<string, { classes: string[]; activities?: string[]; special?: string; room?: string | null; site?: string | null; disabled?: boolean }>; excludedPOT?: Record<string, unknown> };
 type View = { revision: string; document: Document; people: Record<string, Person>; sources: Record<string, Person>; classCodes: Record<string,string> };
 type Preview = { activityHours?: Record<string, { slot: string; codes: string[]; disabled: boolean }[]>; removals: { day: string; key: string; person: string; substitute: string; hours: number[]; reason?: string; category?: string; communicated?: boolean; accepted?: boolean; campusNotice?: { communicated?: boolean; accepted?: boolean } }[]; token: string; ready: boolean; dataset: Dataset; records: { day: string | null; group: string; person: string; substitute?: string; hours: number[] | number }[]; issues: { day: string; key: string; message: string }[] };
-type Editor = { kind: 'absence' | 'appointment' | 'person'; record?: string; original?: string; source?: string; person: string; start: string; end: string; name: string; role: string; cdc: string; newPerson: boolean };
+type Qualification = 'laureato' | 'diplomato';
+type Finance = { config: { overrides: Record<string, Qualification> }; expected: Record<string, string> };
+type Editor = { kind: 'absence' | 'appointment' | 'person'; record?: string; original?: string; source?: string; person: string; start: string; end: string; name: string; role: string; cdc: string; newPerson: boolean; qualification: Qualification; qualificationEdited: boolean };
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date());
 const active = (p: Period, day: string) => p.start <= day && (!p.end || p.end >= day);
 const dateLabel = (day: string) => day.split('-').reverse().join('/');
@@ -24,13 +26,14 @@ export function Staffing() {
   const account = useAccount();
   const [copyFeedback, setCopyFeedback] = useState('');
   const [view, setView] = useState<View>();
+  const [finance, setFinance] = useState<Finance>();
   const [accessDirty, setAccessDirty] = useState(false);
   const [section, setSection] = useState<'absences'|'people'>('absences');
   const [editor, setEditor] = useState<Editor>();
-  const [pending, setPending] = useState<{ document: Document; day: string; result: Preview }>();
+  const [pending, setPending] = useState<{ document: Document; day: string; result: Preview; qualifications: Record<string, Qualification> }>();
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
   const [cdcQuery, setCdcQuery] = useState(''), [cdcIndex, setCdcIndex] = useState(0);
-  const refresh = async () => { setBusy(true); setError(''); try { setView(await requestApi<View>('staffing')); setPending(undefined); setEditor(undefined); } catch(e) { setError(String(e)); } finally { setBusy(false); } };
+  const refresh = async () => { setBusy(true); setError(''); try { const [staffing, economic] = await Promise.all([requestApi<View>('staffing'), requestApi<Finance>('paid-finance')]); setView(staffing); setFinance(economic); setPending(undefined); setEditor(undefined); } catch(e) { setError(String(e)); } finally { setBusy(false); } };
   useEffect(() => { void refresh(); }, []);
   useEffect(() => { if(editor) { form.current?.scrollIntoView({ block:'nearest' }); form.current?.querySelector<HTMLInputElement>('input')?.focus(); } }, [editor?.kind, editor?.record, editor?.original]);
   const people = Object.values(view?.people || {}).sort((a,b) => a.name.localeCompare(b.name,'it'));
@@ -40,7 +43,7 @@ export function Staffing() {
   const originalOf = (p: Period) => doc?.sources[p.source!] || p.source!;
   const open = (kind: Editor['kind'], original?: string, record?: Period) => {
     setError(''); setMessage(''); setPending(undefined); setCdcQuery('');
-    setEditor({ kind, original, record:record?.id, source:record?.source || (original ? sourceFor(original) : undefined), person:record?.person || '', start:record?.start || today(), end:record?.end || '', name:'', role:'curricolare', cdc:'', newPerson:kind==='person' });
+    setEditor({ kind, original, record:record?.id, source:record?.source || (original ? sourceFor(original) : undefined), person:record?.person || '', start:record?.start || today(), end:record?.end || '', name:'', role:'curricolare', cdc:'', newPerson:kind==='person', qualification:'laureato', qualificationEdited:false });
   };
   const change = (patch: Partial<Editor>) => { setEditor(e => e ? { ...e, ...patch } : e); setPending(undefined); };
   const cdcOptions = cdcQuery && !editor?.cdc ? Object.entries(view?.classCodes || {}).filter(([code,name]) => norm(`${code} ${name}`).includes(norm(cdcQuery))).slice(0,6) : [];
@@ -58,14 +61,15 @@ export function Staffing() {
         next[group]=[...next[group].filter(p => p.id!==record.id),record];
       }
       const day=editor.kind==='person'?today():editor.start;
-      const result=await requestApi<Preview>('staffing/preview',{ document:next, day, revision:view?.revision });
-      setPending({ document:next,day,result });
+      const qualifications = editor.newPerson ? { [person]: editor.qualification } : {};
+      const result=await requestApi<Preview>('staffing/preview',{ document:next, day, revision:view?.revision, qualifications });
+      setPending({ document:next,day,result, qualifications });
     } catch(e) { setError(String(e)); } finally { running.current=false; setBusy(false); }
   };
   const save = async () => {
     if(!pending || !pending.result.ready || running.current) return;
     running.current=true; setBusy(true); setError('');
-    try { await requestApi('staffing/apply',{ document:pending.document, day:pending.day, revision:view?.revision, token:pending.result.token }); await refresh(); setMessage('Modifica salvata. Orari e Supplenze aggiornati.'); }
+    try { await requestApi('staffing/apply',{ document:pending.document, day:pending.day, revision:view?.revision, token:pending.result.token, qualifications:pending.qualifications }); await refresh(); setMessage('Modifica salvata. Orari e Supplenze aggiornati.'); }
     catch(e) { setError(String(e)); setPending(undefined); }
     finally { running.current=false; setBusy(false); }
   };
@@ -76,7 +80,7 @@ export function Staffing() {
     if (!record) return;
     record.activityHours = { ...record.activityHours, [slot]: disabled };
     running.current = true; setBusy(true); setError('');
-    try { const result = await requestApi<Preview>('staffing/preview', {document:next, day:pending.day, revision:view?.revision}); setPending({document:next, day:pending.day, result}); }
+    try { const result = await requestApi<Preview>('staffing/preview', {document:next, day:pending.day, revision:view?.revision, qualifications:pending.qualifications}); setPending({document:next, day:pending.day, result, qualifications:pending.qualifications}); }
     catch(e) { setError(String(e)); }
     finally { running.current = false; setBusy(false); }
   };
@@ -93,7 +97,8 @@ export function Staffing() {
   const title=editor?.kind==='person'?'Nuovo docente':editor?.kind==='absence'?(editor.record?'Modifica assenza prolungata':'Nuova assenza prolungata'):(editor?.record?'Modifica supplenza':'Assegna supplente');
   const profiles = <div className="staffing-fields">
     <label className="ui-field">Nome e cognome<input required maxLength={200} value={editor?.name || ''} onChange={e => change({name:e.target.value})} /></label>
-    <label className="ui-field">Ruolo<select value={editor?.role} onChange={e => change({role:e.target.value})}><option value="curricolare">Curricolare</option><option value="ITP">ITP</option><option value="sostegno">Sostegno</option></select></label>
+    <label className="ui-field">Ruolo<select value={editor?.role} onChange={e => change({role:e.target.value, ...(!editor?.qualificationEdited ? {qualification:e.target.value === 'ITP' ? 'diplomato' : 'laureato'} : {})})}><option value="curricolare">Curricolare</option><option value="ITP">ITP</option><option value="sostegno">Sostegno</option></select></label>
+    <label className="ui-field">Qualifica<select value={editor?.qualification} onChange={e => change({qualification:e.target.value as Qualification, qualificationEdited:true})}><option value="laureato">Laureato</option><option value="diplomato">Diplomato</option></select></label>
     <div className="staffing-picker"><label htmlFor="staffing-cdc">Classe di concorso (facoltativa)</label><div className="sw"><input id="staffing-cdc" role="combobox" autoComplete="off" placeholder="Cerca codice o disciplina" value={cdcQuery} aria-autocomplete="list" aria-expanded={!!cdcOptions.length} aria-controls="staffing-cdc-options" aria-activedescendant={cdcOptions.length?`staffing-cdc-${cdcIndex}`:undefined}
       onChange={e => { setCdcQuery(e.target.value); setCdcIndex(0); change({cdc:''}); }} onKeyDown={e => { if(e.nativeEvent?.isComposing) return; if(e.key==='ArrowDown'||e.key==='ArrowUp') { e.preventDefault(); setCdcIndex((cdcIndex+(e.key==='ArrowDown'?1:cdcOptions.length-1))%Math.max(1,cdcOptions.length)); } if(e.key==='Enter' && !editor?.cdc) { e.preventDefault(); if(cdcOptions[cdcIndex]) chooseCdc(cdcOptions[cdcIndex][0]); } }} />
       {!!cdcOptions.length && <div className="sug" role="listbox" id="staffing-cdc-options" aria-label="Classi di concorso">{cdcOptions.map(([code,name],i) => <button type="button" role="option" id={`staffing-cdc-${i}`} key={code} aria-selected={i===cdcIndex} className={i===cdcIndex?'on':''} onClick={() => chooseCdc(code)}>{code}<small>{name}</small></button>)}</div>}
@@ -121,7 +126,16 @@ export function Staffing() {
     {!editor && (section==='absences' ? <section><div className="administration-heading"><div><h2>Assenze prolungate</h2><p className="settings-muted">Docenti assenti per un periodo lungo, ad esempio per maternità o cessazione del servizio. Le assenze giornaliere si inseriscono in Supplenze.</p></div><button className="ui-button ui-button-primary" onClick={() => open('absence')}>Nuova assenza prolungata</button></div>
       {!currentAbsences.length && <p className="ui-surface staffing-section">Nessuna assenza prolungata in corso.</p>}<ul className="staffing-absence-list">{currentAbsences.map(renderAbsence)}</ul>
       {otherAbsences.length>0 && <details className="staffing-section"><summary>Assenze programmate e concluse ({otherAbsences.length})</summary><ul className="staffing-absence-list">{otherAbsences.map(renderAbsence)}</ul></details>}
-    </section> : <TeacherAccess onCreate={() => open('person')} onDirtyChange={setAccessDirty} />)}
+    </section> : <TeacherAccess onCreate={() => open('person')} onDirtyChange={setAccessDirty} qualifications={finance?.config.overrides} qualificationBusy={busy} onQualificationChange={async (person, qualification) => {
+      if (!finance || busy) return;
+      setBusy(true); setError(''); setMessage('');
+      try {
+        await requestApi('teacher-qualification', {person, qualification, expected:finance.expected});
+        setFinance(await requestApi<Finance>('paid-finance'));
+        setMessage(`Qualifica di ${label(person)} salvata. Costi ricalcolati.`);
+      } catch(e) { setError(String(e)); }
+      finally { setBusy(false); }
+    }} />)}
     {editor && <div ref={form} className="ui-surface staffing-section staffing-editor"><h2>{title}</h2>{editor.original && <p>Cattedra di <strong>{label(editor.original)}</strong></p>}
       <form onSubmit={e => {e.preventDefault(); if(valid) void inspect();}}><fieldset disabled={busy} className="staffing-workspace">
         {editor.kind==='absence' && <TeacherPicker key={editor.record || 'absence'} id="staffing-absent" label="Docente assente" teachers={people} value={editor.person} onChange={person => change({person})} />}

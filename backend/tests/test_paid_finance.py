@@ -67,8 +67,9 @@ class FinanceTest(unittest.TestCase):
         price=self.archive()['asg'][DAY]['absent|1|1A']['paidPrice']
         self.assertEqual(price,dict(cents=2874,classification='diplomato'))
         config=self.client.get('/api/paid-finance').json()['config']
-        config['overrides']['rp']='laureato'
-        self.assertEqual(self.configure(config).json()['priced'],1)
+        response=self.client.post('/api/teacher-qualification',json=dict(person='rp',qualification='laureato',expected=self.client.get('/api/paid-finance').json()['expected']))
+        self.assertEqual(response.json()['priced'],1)
+        config=self.client.get('/api/paid-finance').json()['config']
         price = dict(cents=3111, classification='laureato')
         self.choose().raise_for_status()
         self.client.post('/api/assignments',json=dict(day=DAY,key='absent|1|1A',notified=True)).raise_for_status()
@@ -78,17 +79,19 @@ class FinanceTest(unittest.TestCase):
         self.assertEqual(self.report('2027-01-04')['all'],self.report()['all'])
         self.choose(4,value=None,category=None).raise_for_status()
         self.assertEqual(self.report()['all']['cost'],3111)
-        config['overrides']={};config['sites']['centrale']['diplomato']=0
+        self.client.post('/api/teacher-qualification',json=dict(person='rp',qualification='diplomato',expected=self.client.get('/api/paid-finance').json()['expected'])).raise_for_status()
+        config=self.client.get('/api/paid-finance').json()['config'];config['sites']['centrale']['diplomato']=0
         self.configure(config).raise_for_status();self.choose(4).raise_for_status()
         self.assertEqual(self.archive()['asg'][DAY]['absent|4|1A']['paidPrice']['cents'],0)
         self.assertEqual(self.configure(config).json()['priced'],0)
 
     def test_partial_rates_archives_and_database_backup(self):
         self.choose().raise_for_status()
-        config=finance.empty();config['sites']['centrale']['laureato']=3111
+        config=self.client.get('/api/paid-finance').json()['config'];config['sites']['centrale']['laureato']=3111
         self.assertEqual(self.configure(config).json()['unpriced'],1)
-        config['overrides']['rp']='laureato'
-        self.assertEqual(self.configure(config).json()['priced'],1)
+        response=self.client.post('/api/teacher-qualification',json=dict(person='rp',qualification='laureato',expected=self.client.get('/api/paid-finance').json()['expected']))
+        self.assertEqual(response.json()['priced'],1)
+        config=self.client.get('/api/paid-finance').json()['config']
         archive=self.archive();self.assertEqual(archive['schema'],13)
         self.client.post('/api/import',json=archive).raise_for_status()
         self.assertEqual(self.archive()['paidFinance'],config)
@@ -112,7 +115,52 @@ class FinanceTest(unittest.TestCase):
                     row['assignment'].pop('paidPrice', None)
         self.client.post('/api/import',json=legacy).raise_for_status()
         self.assertEqual(self.report()['all']['unpriced'],1)
-        self.assertEqual(self.client.get('/api/paid-finance').json()['config'],finance.empty())
+        restored=self.client.get('/api/paid-finance').json()['config']
+        self.assertEqual(restored['sites'],finance.empty()['sites'])
+        self.assertEqual(restored['overrides']['rp'],'diplomato')
+
+    def test_legacy_archive_initializes_and_reprices(self):
+        self.configure().raise_for_status()
+        self.choose().raise_for_status()
+        archive = self.archive()
+        archive.pop('teacherQualificationsVersion')
+        archive['paidFinance']['overrides'].pop('rp')
+        old = archive['asg'][DAY]['absent|1|1A']['paidPrice']
+        old.update(cents=3111, classification='laureato')
+        for day in archive['statistics']['days'].values():
+            for row in day['demand'].values():
+                if (row.get('assignment') or {}).get('v') == 'rp':
+                    row['assignment']['paidPrice'] = dict(old)
+        self.client.post('/api/import', json=archive).raise_for_status()
+        saved = self.archive()
+        self.assertEqual(saved['paidFinance']['overrides']['rp'], 'diplomato')
+        self.assertEqual(saved['asg'][DAY]['absent|1|1A']['paidPrice'], dict(cents=2874, classification='diplomato'))
+        self.client.post('/api/import', json=saved).raise_for_status()
+
+    def test_legacy_database_startup_migrates_and_reprices(self):
+        self.configure().raise_for_status()
+        self.choose().raise_for_status()
+        store = Store(str(self.path))
+        with store.connect() as db:
+            config = store.read(db, 'paidFinance')
+            config['overrides'].pop('rp')
+            state = store.read(db, 'state')
+            state['asg'][DAY]['absent|1|1A']['paidPrice'] = dict(cents=3111, classification='laureato')
+            facts = store.read(db, 'statistics')
+            for day in facts['days'].values():
+                for row in day['demand'].values():
+                    if (row.get('assignment') or {}).get('v') == 'rp':
+                        row['assignment']['paidPrice'] = dict(cents=3111, classification='laureato')
+            store.write(db, 'paidFinance', config)
+            store.write(db, 'state', state)
+            store.write(db, 'statistics', facts)
+            db.execute("DELETE FROM documents WHERE key='teacherQualificationsVersion'")
+        create_app(self.path)
+        with store.connect() as db:
+            self.assertEqual(store.read(db, 'paidFinance')['overrides']['rp'], 'diplomato')
+            self.assertEqual(store.read(db, 'state')['asg'][DAY]['absent|1|1A']['paidPrice'], dict(cents=2874, classification='diplomato'))
+            self.assertEqual(store.read(db, 'teacherQualificationsVersion'), 1)
+        self.client.post('/api/import', json=self.archive()).raise_for_status()
 
     def test_rate_changes_reprice_all_saved_work(self):
         self.configure().raise_for_status()

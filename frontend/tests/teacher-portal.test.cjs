@@ -1,13 +1,13 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),{runInNewContext}=require('node:vm'),ts=require('typescript');
 const settle=()=>new Promise(r=>setImmediate(r));
-function harness(file){
+function harness(file,props={}){
  const slots=[],effects=[],requests=[],exports={},handlers={},timers=[];let cursor=0;
  const react={useRef(initial){const i=cursor++;return slots[i]||(slots[i]={current:initial});},useState(initial){const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v];},useEffect(fn,deps){const i=cursor++;const old=slots[i];if(!old||!deps||deps.some((d,j)=>d!==old.deps?.[j])){slots[i]={deps,cleanup:old?.cleanup};effects.push(()=>{slots[i].cleanup?.();slots[i].cleanup=fn();});}}};
  const jsx=(type,props)=>({type,props});
  const enqueue=(url,body)=>new Promise((resolve,reject)=>requests.push({url,body,resolve,reject}));
  runInNewContext(ts.transpileModule(readFileSync(`src/${file}.tsx`,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,Intl,Date,URLSearchParams,setInterval:fn=>{timers.push(fn);return timers.length;},clearInterval(){},navigator:{clipboard:{writeText:()=>Promise.resolve()}},window:{confirm:()=>true,addEventListener:(name,fn)=>handlers[name]=fn,removeEventListener(){}},document:{visibilityState:'visible',addEventListener:(name,fn)=>handlers[name]=fn,removeEventListener(){}},fetch:(url,options)=>enqueue(url,options?.body?JSON.parse(options.body):undefined),require:id=>id==='react'?react:id==='react/jsx-runtime'?{jsx,jsxs:jsx}:id==='./session'?{requestApi:enqueue}:id==='./timetables'?{norm:s=>s.toLowerCase()}:{Loading:'loading'}});
- const render=()=>{cursor=0;const nodes=[];const walk=n=>{if(Array.isArray(n))return n.forEach(walk);if(!n||typeof n!=='object')return;nodes.push(n);walk(n.props?.children);};walk(exports[file]({onCreate(){}}));effects.splice(0).forEach(fn=>fn());return nodes;};
+ const render=()=>{cursor=0;const nodes=[];const walk=n=>{if(Array.isArray(n))return n.forEach(walk);if(!n||typeof n!=='object')return;nodes.push(n);walk(n.props?.children);};walk(exports[file]({onCreate(){},...props}));effects.splice(0).forEach(fn=>fn());return nodes;};
  const label=n=>Array.isArray(n)?n.map(label).join(''):typeof n==='string'||typeof n==='number'?String(n):n?.props?label(n.props.children):'';
  const button=text=>render().find(n=>n.type==='button'&&label(n.props.children)===text);
  const input=label=>render().find(n=>n.type==='input'&&n.props['aria-label']===label);
@@ -94,4 +94,11 @@ test('missing-email filter keeps edited rows visible while entering email addres
  h.render().find(n=>n.type==='select').props.onChange({target:{value:'missing'}});h.button('Modifica email').props.onClick();
  h.input('Email di accesso di Anna Rossi').props.onChange({target:{value:'anna@school.it'}});
  assert.equal(h.render().filter(n=>n.props?.type==='email').length,2);assert.equal(h.input('Email di accesso di Anna Rossi').props.value,'anna@school.it');h.unmount();
+});
+
+test('qualifications appear on teacher rows and can be changed accessibly',async()=>{
+ let changed;const h=harness('TeacherAccess',{qualifications:{a:'laureato',b:'diplomato'},onQualificationChange:(...args)=>changed=args});
+ h.render();await h.respond({people:{a:person,b:second},accounts:{}});
+ const nodes=h.render();const a=nodes.find(n=>n.type==='select'&&n.props['aria-label']==='Qualifica di Anna Rossi');const b=nodes.find(n=>n.type==='select'&&n.props['aria-label']==='Qualifica di Luca Verdi');
+ assert.equal(a.props.value,'laureato');assert.equal(b.props.value,'diplomato');a.props.onChange({target:{value:'diplomato'}});assert.deepEqual(changed,['a','diplomato']);h.unmount();
 });

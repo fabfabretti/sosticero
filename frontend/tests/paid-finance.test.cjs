@@ -23,16 +23,16 @@ test('summary exposes overrun, incomplete scope and zero budget without capping 
 test('settings save cents and preserve stale draft until explicit reconciliation',async()=>{
  let cursor=0;const slots=[],effects=[],requests=[];
  const react={useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return[slots[i],v=>{slots[i]=typeof v==='function'?v(slots[i]):v;}];},useRef(initial){const i=cursor++;return slots[i]||(slots[i]={current:initial});},useEffect(fn){const i=cursor++;if(!(i in slots)){slots[i]=true;effects.push(fn);}}};
- const config={sites:{centrale:{budget:null,laureato:null,diplomato:null},succursale:{budget:null,laureato:null,diplomato:null}},overrides:{}};
+ const config={sites:{centrale:{budget:null,laureato:null,diplomato:null},succursale:{budget:null,laureato:null,diplomato:null}},overrides:{itp:'diplomato'}};
  const inventory={config,expected:{paidFinance:'token'},generation:4,teachers:{itp:{id:'itp',name:'Docente ITP',role:'ITP'}}};
  const mod=load('src/PaidBudgetSettings.tsx',{react,'react/jsx-runtime':{jsx,jsxs:jsx},'./paid-finance':money,'./SettingsGroup':{SettingsGroup:'group'},'./TeacherPicker':{TeacherPicker:'picker'},'./Loading':{Loading:'loading'},'./useQuietRefresh':{useQuietRefresh(load,apply){return{refresh:async()=>{apply(inventory);return inventory;},invalidate(){},loading:false,loadError:''};}}});
  const api=(url,body)=>new Promise((resolve,reject)=>requests.push({url,body,resolve,reject}));
  const render=()=>{cursor=0;const nodes=flatten(mod.PaidBudgetSettings({api,revision:0}));effects.splice(0).forEach(fn=>fn());return nodes;};
  const settle=()=>new Promise(r=>setImmediate(r));render();await settle();
- let nodes=render();nodes.find(n=>n.type==='button'&&n.props.children==='Modifica budget e tariffe').props.onClick();nodes=render();
+ let nodes=render();assert.ok(!nodes.some(n=>n.type==='picker'));nodes.find(n=>n.type==='button'&&n.props.children==='Modifica budget e tariffe').props.onClick();nodes=render();
  nodes.filter(n=>n.type==='input')[0].props.onChange({target:{value:'3.406,12',setCustomValidity(){}}});
  nodes=render();nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});
- assert.equal(requests[0].body.config.sites.centrale.budget,340612);assert.equal(requests[0].body.expected.__generation__,'4');
+ assert.equal(requests[0].body.config.overrides.itp,'diplomato');assert.equal(requests[0].body.config.sites.centrale.budget,340612);assert.equal(requests[0].body.expected.__generation__,'4');
  const error=new Error('Dati modificati');error.status=409;requests.shift().reject(error);await settle();nodes=render();
  assert.equal(nodes.filter(n=>n.type==='input')[0].props.value,'3.406,12');assert.ok(nodes.find(n=>n.type==='button'&&n.props.children==='Salva budget e tariffe').props.disabled);
  assert.ok(nodes.find(n=>n.type==='button'&&n.props.children==='Ricarica valori salvati'));

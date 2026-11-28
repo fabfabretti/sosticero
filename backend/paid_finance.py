@@ -82,3 +82,18 @@ def warning(state, config, site):
         amount = f"{-result['remaining']/100:.2f}".replace('.', ',')
         return f"Budget {site.capitalize()} superato di € {amount}. Assegnazione salvata."
     return None
+
+
+def initialize_qualifications(history, config, day):
+    """Freeze each known person's current classification, preserving prior choices."""
+    if not history:
+        return False
+    people = appointments.catalog(history)
+    current = timetables.dataset(history, day)['teachers']
+    people.update({i: person for i, person in current.items() if i in people})
+    changed = False
+    for identifier, person in people.items():
+        if identifier not in config['overrides']:
+            config['overrides'][identifier] = 'diplomato' if person.get('role', '').upper() == 'ITP' else 'laureato'
+            changed = True
+    return changed

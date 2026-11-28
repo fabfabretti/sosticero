@@ -17,7 +17,7 @@ function harness(file='Staffing',props){
  const submit=()=>render().find(n=>n.type==='form').props.onSubmit({preventDefault(){}});
  return{render,requests,button,input,submit,copied};
 }
-async function loaded(doc=empty){const h=harness();h.render();h.requests.shift().resolve({revision:'v1',document:doc,people:{original,replacement},sources:{original},classCodes:{A041:'Scienze e tecnologie informatiche'}});await settle();return h;}
+async function loaded(doc=empty){const h=harness();h.render();h.requests.shift().resolve({revision:'v1',document:doc,people:{original,replacement},sources:{original},classCodes:{A041:'Scienze e tecnologie informatiche'}});h.requests.shift().resolve({config:{overrides:{original:'laureato',replacement:'laureato'}},expected:{paidFinance:'v1'}});await settle();return h;}
 test('default screen lists active prolonged absences and assigns from their original cattedra',async()=>{
  const doc=structuredClone(empty);doc.absences=[{id:'absence',person:'original',start:'2020-01-01',end:null}];
  const h=await loaded(doc);assert.ok(h.button('Assegna supplente'));assert.ok(!h.render().some(n=>n.type==='select'));
@@ -72,4 +72,28 @@ test('replacement preview saves each non-lesson hour choice and refreshes verifi
  const second=h.requests.shift();assert.equal(second.body.document.appointments[0].activityHours['lun|1'],true);assert.equal(h.button('Conferma supplenza').props.disabled,true);
  second.resolve(result({token:'new-token',activityHours:{[appointment.id]:[{slot:'lun|1',codes:['POT'],disabled:true},{slot:'mar|3',codes:['RIT'],disabled:false}]}}));await settle();
  assert.equal(h.render().find(n=>n.props?.['aria-label']==='Riattiva POT lun 1ª').props['aria-pressed'],true);h.button('Conferma supplenza').props.onClick();assert.equal(h.requests[0].body.token,'new-token');assert.equal(h.requests[0].body.document.appointments[0].activityHours['lun|1'],true);
+});
+test('new teacher keeps a manually selected qualification across role changes',async()=>{
+ const h=await loaded();h.button('Docenti').props.onClick();h.render().find(n=>n.type==='teacher-access').props.onCreate();
+ h.input('Nome e cognome').props.onChange({target:{value:'Giulia Bianchi'}});
+ h.input('Ruolo').props.onChange({target:{value:'ITP'}});assert.equal(h.input('Qualifica').props.value,'diplomato');
+ h.input('Qualifica').props.onChange({target:{value:'laureato'}});h.input('Ruolo').props.onChange({target:{value:'sostegno'}});assert.equal(h.input('Qualifica').props.value,'laureato');
+ h.input('Qualifica').props.onChange({target:{value:'diplomato'}});h.submit();const request=h.requests.shift();assert.equal(Object.values(request.body.qualifications)[0],'diplomato');
+});
+test('new long-term substitute saves their own selected qualification',async()=>{
+ const doc=structuredClone(empty);doc.absences=[{id:'absence',person:'original',start:'2020-01-01',end:null}];
+ const h=await loaded(doc);h.button('Assegna supplente').props.onClick();h.button('Nuovo docente').props.onClick();
+ h.input('Nome e cognome').props.onChange({target:{value:'Supplente Test'}});h.input('Ruolo').props.onChange({target:{value:'sostegno'}});
+ assert.equal(h.input('Qualifica').props.value,'laureato');h.input('Qualifica').props.onChange({target:{value:'diplomato'}});h.submit();
+ const req=h.requests.shift();assert.equal(Object.values(req.body.qualifications)[0],'diplomato');assert.equal(req.body.document.appointments[0].source,'original');
+});
+test('administrator updates a teacher qualification using the finance revision',async()=>{
+ const h=await loaded();h.button('Docenti').props.onClick();const access=h.render().find(n=>n.type==='teacher-access');
+ assert.equal(access.props.qualifications.original,'laureato');access.props.onQualificationChange('original','diplomato');
+ const req=h.requests.shift();assert.equal(req.url,'teacher-qualification');assert.equal(req.body.person,'original');assert.equal(req.body.qualification,'diplomato');assert.equal(req.body.expected.paidFinance,'v1');
+ req.resolve({ok:true});await settle();assert.equal(h.requests[0].url,'paid-finance');h.requests.shift().resolve({config:{overrides:{original:'diplomato'}},expected:{paidFinance:'v2'}});await settle();assert.equal(h.render().find(n=>n.type==='teacher-access').props.qualifications.original,'diplomato');
+});
+test('failed qualification save keeps previous value and shows error',async()=>{
+ const h=await loaded();h.button('Docenti').props.onClick();h.render().find(n=>n.type==='teacher-access').props.onQualificationChange('original','diplomato');
+ h.requests.shift().reject(new Error('Conflitto'));await settle();const access=h.render().find(n=>n.type==='teacher-access');assert.equal(access.props.qualifications.original,'laureato');assert.match(JSON.stringify(h.render()),/Conflitto/);
 });

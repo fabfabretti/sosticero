@@ -31,11 +31,13 @@ The per-teacher/weekday concurrency boundary and derived hour-array report stay 
 In **Amministrazione → Configurazione → Supplenze a pagamento**, gli amministratori
 possono impostare per ogni sede un budget e le tariffe orarie per laureati e
 diplomati. Tutti gli importi sono facoltativi: vuoto significa non configurato,
-mentre zero è un valore esplicito. ITP usa automaticamente la tariffa diplomato;
-gli altri ruoli usano laureato. Le eccezioni si impostano nella classificazione
-economica del docente, senza cambiare il ruolo importato.
+mentre zero è un valore esplicito. La qualifica laureato o diplomato si gestisce
+in **Amministrazione → Gestione docenti** e può essere scelta anche creando un
+docente o supplente. Il valore iniziale è diplomato per ITP e laureato per gli altri
+ruoli; dopo il salvataggio non cambia automaticamente con il ruolo o la classe di
+concorso. Le classificazioni già impostate sono conservate.
 
-Ogni salvataggio ricalcola tutte le assegnazioni a pagamento già registrate,
+Il salvataggio di una qualifica o delle tariffe ricalcola tutte le assegnazioni a pagamento già registrate,
 anche future, con le tariffe e classificazioni correnti. Se una tariffa viene
 rimossa, le ore corrispondenti tornano da valorizzare. Ogni ora
 usa la tariffa della sede in cui si svolge la supplenza. Rimuovere o sostituire
@@ -56,7 +58,7 @@ Il registro dettagliato è l’unico elenco delle assegnazioni a pagamento.
 `paidFinance` è un documento con `sites.centrale` e `sites.succursale`, ciascuno
 contenente `budget`, `laureato` e `diplomato` (centesimi interi non negativi o
 `null`), e `overrides` (ID stabile docente → `laureato`/`diplomato`).
-`GET /api/paid-finance` e `POST /api/paid-finance` sono riservati agli admin.
+`GET /api/paid-finance`, `POST /api/paid-finance` e `POST /api/teacher-qualification` sono riservati agli admin. Le qualifiche salvate si trovano in `overrides` e si modificano con il secondo POST; il POST finanziario modifica solo budget e tariffe.
 Il POST richiede `{config, expected}` con il token ottenuto dal GET; il client
 conserva anche la generazione per evitare salvataggi attraverso un ripristino.
 La risposta riporta `priced` (ore con costo o classificazione modificati) e `unpriced` (ore rimanenti).
