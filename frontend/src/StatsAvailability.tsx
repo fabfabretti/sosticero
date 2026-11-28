@@ -77,6 +77,12 @@ export function StatsAvailability({ campus, onReady }: { campus: string; preview
   const [selected, setSelected] = useState<Category[]>(defaultSelection);
   const [data, setData] = useState<AvailabilityReport>();
 
+  const moveWeek = (days: number) => {
+    if (!date) return;
+    const next = new Date(date + "T00:00:00Z");
+    next.setUTCDate(next.getUTCDate() + days);
+    setDate(next.toISOString().slice(0, 10));
+  };
   const scope = JSON.stringify([date, campus]);
   const { refresh, enter, loading, ready, loadError } = useQuietRefresh(async () => {
     if (!date) throw Error('Seleziona una data per vedere la settimana.');
@@ -90,7 +96,7 @@ export function StatsAvailability({ campus, onReady }: { campus: string; preview
 
   return <section className="stats-panel stats-availability">
     <div className="stats-panel-heading"><h2>A disposizione</h2>
-      <label className="availability-date">Settimana del <input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+      <div className="availability-date"><button className="ui-button" aria-label="Settimana precedente" disabled={!date} onClick={() => moveWeek(-7)}>‹</button><label>Settimana del <input type="date" value={date} onChange={e => setDate(e.target.value)} /></label><button className="ui-button" aria-label="Settimana successiva" disabled={!date} onClick={() => moveWeek(7)}>›</button></div>
     </div>
     <p className="stats-method">Disponibilità sulla carta · {campusName(campus)}. Orario e modifiche di Orari, senza sottrarre assenze o supplenze giornaliere.</p>
     <div className="site-filter availability-switch" role="group" aria-label="Tipo di disponibilità">

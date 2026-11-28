@@ -233,3 +233,12 @@ test('cached availability is isolated by campus and date and restores readiness 
   nodes.find(n=>n.type==='input').props.onChange({target:{value:'2099-10-12'}});s.render('total');
   assert.equal(s.requests.length,3);assert.match(s.requests.at(-1).url,/date=2099-10-12/);
 });
+
+test('week arrows move the selected date across month boundaries', () => {
+  const s = screen();
+  let nodes = s.render();
+  nodes.find(n => n.props?.['aria-label'] === 'Settimana successiva').props.onClick();
+  nodes = s.render();
+  nodes.find(n => n.props?.['aria-label'] === 'Settimana successiva').props.onClick();
+  assert.equal(s.render().find(n => n.type === 'input' && n.props.type === 'date').props.value, '2026-11-03');
+});
