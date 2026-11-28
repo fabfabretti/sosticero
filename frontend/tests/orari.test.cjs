@@ -76,6 +76,16 @@ async function loaded(handler, confirm) {
 }
 const tables = s => s.nodes().filter(n => n.type === 'table');
 
+test('long-term substitute can open the timetable editor', async () => {
+  const dataset = structuredClone(orari.dataset);
+  Object.assign(dataset.teachers.a, { managedPerson: true, replaces: 'b', staffingPeriod: { id: 'appointment', start: '2026-10-01', end: null } });
+  const s = await loaded(url => url.startsWith('orari?') ? { ...orari, imported: orari.dataset, editBaseline: dataset, dataset } : types);
+  const button = s.nodes().find(n => n.props?.['aria-label'] === 'Modifica orario di Anna');
+  assert.equal(button.props.disabled, false);
+  button.props.onClick();
+  assert.ok(s.nodes().some(n => n.props?.['aria-label'] === 'Modifica orario di Anna' && n.props.disabled));
+});
+
 test('edit transitions compensate the timetable position after controls resize', async () => {
   const s = await loaded();
   let top = 200;
@@ -696,4 +706,10 @@ test('POT availability can be disabled and re-enabled without losing its class',
   await s.nodes().find(n => n.type === 'button' && n.props.children === 'Salva').props.onClick();
   assert.equal(submitted.cells['mar|2'].disabled, undefined);
   assert.deepEqual(Array.from(submitted.cells['mar|2'].classes), ['1A']);
+});
+
+test('availability percentage counts configured slots including disabled ones', async () => {
+  const dataset = { ...orari.dataset, lessons: { ...orari.dataset.lessons, 'a|mer|2': { classes: [], activities: ['POT'], disabled: true }, 'a|gio|2': { classes: [], activities: ['OTHER'] } } };
+  const s = await loaded(async url => url.startsWith('orari?') ? { ...orari, dataset, hourTypes: types.types } : types);
+  const labels = JSON.stringify(s.nodes().filter(n => n.props?.className === 'orari-cdc')); assert.match(labels, /50.*1.*2/);
 });

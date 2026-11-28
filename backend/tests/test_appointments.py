@@ -2,7 +2,7 @@ import copy
 import tempfile
 import unittest
 from pathlib import Path
-from backend import appointments, timetables, recovery
+from backend import appointments, timetables, recovery, overrides
 from backend.domain import normalize_dataset, rows, absences
 from backend.storage import EMPTY, Store
 from backend.main import create_app
@@ -27,6 +27,37 @@ class ModelTest(unittest.TestCase):
         self.history = timetables.baseline(normalize_dataset(raw))
         self.doc = document()
         appointments.validate(self.doc, self.history)
+
+    def test_substitute_can_move_an_inherited_lesson_without_changing_source(self):
+        history = dict(self.history, _appointments=self.doc)
+        baseline = timetables.dataset(history, DAY)
+        cells = overrides.cells(baseline, 'sicoli')
+        original = copy.deepcopy(cells['lun|2'])
+        cells['mar|3'], cells['lun|2'] = original, None
+        document, _ = overrides.propose(overrides.empty(), history, dict(
+            teacher='sicoli', start=DAY, end='2026-10-18', cells=cells,
+            links=[['lun|2', 'mar|3']]))
+        history['_overrides'] = document
+        result = timetables.dataset(history, DAY)
+        self.assertNotIn('sicoli|lun|2', result['lessons'])
+        self.assertEqual(result['lessons']['sicoli|mar|3'], original)
+        self.assertEqual(timetables.dataset(history, '2026-10-19')['lessons']['absent|lun|2'], original)
+        self.assertEqual(overrides.validate(document, history), document)
+        reset, _ = overrides.propose(document, history, dict(teacher='sicoli', start='2026-10-13', end=None, reset=True))
+        reset_history = dict(history, _overrides=reset)
+        self.assertEqual(timetables.dataset(reset_history, '2026-10-13')['lessons']['sicoli|lun|2'], original)
+        self.assertNotIn('sicoli|mar|3', timetables.dataset(reset_history, '2026-10-13')['lessons'])
+        changed = copy.deepcopy(history)
+        changed['_appointments']['appointments'][0]['id'] = 'new-appointment'
+        self.assertEqual(timetables.dataset(changed, DAY)['lessons']['sicoli|lun|2'], original)
+        changed = copy.deepcopy(history)
+        later = copy.deepcopy(changed['versions'][0])
+        later.update(id='later', effective='2026-10-13')
+        later['dataset']['lessons']['absent|lun|2']['site'] = 'succursale'
+        changed['versions'].append(later)
+        changed['_overrides'], report = overrides.reconcile(changed['_overrides'], changed)
+        self.assertTrue(any(item['review'] for item in report))
+        self.assertNotIn('sicoli|mar|3', timetables.dataset(changed, '2026-10-13')['lessons'])
 
     def test_lifecycle_and_personal_absence(self):
         h = dict(self.history, _appointments=self.doc)
@@ -291,6 +322,21 @@ class ApiTest(unittest.TestCase):
         self.app = create_app(self.path)
         self.client = TestClient(self.app)
         self.client.post('/api/timetable', json=fixture()).raise_for_status()
+
+    def test_substitute_override_preview_save_and_archive(self):
+        self.apply(document()).raise_for_status()
+        current = self.client.get('/api/orari', params={'day': DAY}).json()
+        cells = overrides.cells(current['dataset'], 'sicoli')
+        cells['mar|3'], cells['lun|2'] = cells['lun|2'], None
+        body = dict(teacher='sicoli', start=DAY, end='2026-10-18', cells=cells,
+                    links=[['lun|2', 'mar|3']], basis=current['basis'])
+        preview = self.client.post('/api/orari/preview', json=body)
+        preview.raise_for_status()
+        self.client.post('/api/orari/override', json=dict(body, token=preview.json()['token'])).raise_for_status()
+        self.assertIn('sicoli|mar|3', self.client.get('/api/orari', params={'day': DAY}).json()['dataset']['lessons'])
+        archive = self.client.get('/api/export').json()
+        self.client.post('/api/import', json=archive).raise_for_status()
+        self.assertIn('sicoli|mar|3', self.client.get('/api/orari', params={'day': DAY}).json()['dataset']['lessons'])
 
     def test_apply_removes_previewed_covers_and_refreshes_statistics(self):
         current = document()

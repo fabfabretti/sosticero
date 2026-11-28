@@ -199,6 +199,8 @@ def preview(history, state, facts, document, day):
     problems, records, removals, paused_paid = [], [], [], {}
     state = deepcopy(state)
     removed = set(catalog(history)) - set(catalog(proposed))
+    if any(r['teacher'] in removed for r in history.get('_overrides', {}).get('records', [])):
+        raise ValueError('La modifica eliminerebbe una persona con modifiche orario salvate.')
     for group in ('manualPermits', 'manualPermitNotes'):
         if any(i in removed for i in state.get(group, {})):
             raise ValueError('La modifica eliminerebbe una persona con dati personali.')

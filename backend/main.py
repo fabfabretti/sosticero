@@ -674,10 +674,24 @@ def create_app(path=None, seed=None):
             labels = name_overrides(db)
             ds = dict(ds, receptions=receptions.on_day(store.read(db, 'receptions', receptions.empty()), viewed))
             hour_types = merge_types(ds, store.read(db, 'hourTypes', {}))
+            records = deepcopy(history.get('_overrides', overrides.empty())['records']) if history else []
+            if history:
+                baseline = timetables.staffing_baseline(history, viewed)
+                for record in records:
+                    teacher = baseline['teachers'].get(record['teacher'], {})
+                    period = teacher.get('staffingPeriod', {})
+                    if record.get('format') != 3 or not teacher.get('replaces') or period.get('id') != record['appointment'] or period.get('source') != record['source']:
+                        continue
+                    if overrides.selected({'records': records}, record['teacher'], viewed, record['appointment']) is not record:
+                        continue
+                    for group in record['groups']:
+                        if overrides.blocked(group, selected, baseline, record['teacher'], False) and not any(not c['effective'] or c['effective'] <= viewed for c in group['conflicts']):
+                            group['conflicts'].append(dict(id=selected['id'], effective=viewed))
         teachers = {i: dict(t, cdcName=CDC_NAMES.get(t.get('classe_concorso', ''), t.get('classe_concorso', ''))) for i, t in teacher_names.teachers(ds['teachers'], labels).items()}
         return JSONResponse(dict(effective=effective, day=viewed, version=selected['id'] if history else '', dataset=dict(ds, teachers=teachers),
                     basis=timetables.digest(history), imported=selected['dataset'] if history else ds,
-                    overrides=history.get('_overrides', overrides.empty())['records'] if history else [], hourTypes=hour_types))
+                    editBaseline=timetables.staffing_baseline(history, viewed) if history else ds,
+                    overrides=records, hourTypes=hour_types))
 
     @app.get('/api/student-groups')
     def get_student_groups(day: date | None = None):

@@ -8,7 +8,7 @@ import type { Reception } from './Receptions';
 
 export type Lesson = { room?: string | null; activityLabels?: string[]; classes?: string[]; activities?: string[]; special?: string; site?: string | null; disabled?: boolean };
 type Dataset = {
-  teachers: Record<string, { id: string; name: string; role?: string; importedName?: string; nameOverride?: NameOverride; code?: string; retired?: boolean; managedPerson?: boolean; coveredBy?: string; replaces?: string; continuousAbsence?: boolean; staffingPeriod?: { start: string; end: string | null } }>;
+  teachers: Record<string, { id: string; name: string; role?: string; importedName?: string; nameOverride?: NameOverride; code?: string; retired?: boolean; managedPerson?: boolean; coveredBy?: string; replaces?: string; continuousAbsence?: boolean; staffingPeriod?: { id: string; start: string; end: string | null } }>;
   lessons: Record<string, Lesson>;
   classes?: string[];
   receptions?: Reception[];
@@ -16,8 +16,8 @@ type Dataset = {
   excludedPOT?: Record<string, Lesson>;
 };
 type Group = { before: Record<string, Lesson | null>; after: Record<string, Lesson | null>; conflicts: { id: string; effective: string | null }[] };
-type Override = { id: string; teacher: string; start: string; end: string | null; reset: boolean; groups: Group[] };
-type Orari = { generation?: number; effective: string | null; day: string; basis: string; version: string; imported: Dataset; dataset: Dataset; overrides: Override[]; hourTypes?: Record<string, { label: string; available: boolean }> };
+type Override = { id: string; teacher: string; start: string; end: string | null; reset: boolean; groups: Group[]; appointment?: string };
+type Orari = { generation?: number; effective: string | null; day: string; basis: string; version: string; imported: Dataset; editBaseline?: Dataset; dataset: Dataset; overrides: Override[]; hourTypes?: Record<string, { label: string; available: boolean }> };
 type Draft = { _generation?: number; teacher: string; start: string; end: string; cells: Record<string, Lesson | null>; links: string[][]; basis: string; reset: boolean };
 type Impact = { generation?: number; token: string; overlaps?: { day: string; key: string; message: string }[]; days: { day: string; assignments: string[]; issues: { key: string; message: string }[] }[] };
 type Deletion = { record: Override; basis: string; impact: Impact };
@@ -35,9 +35,9 @@ export function moveHour(cells: Draft['cells'], source: string, target: string, 
   return { ...cells, [source]: cells[target], [target]: cells[source] };
 }
 const week = (ds: Dataset, teacher: string) => Object.fromEntries(DAYS.flatMap(d => HOURS.map(h => [`${d}|${h}`, ds.lessons[`${teacher}|${d}|${h}`] || null])));
-export function activeOverride(records: Override[], teacher: string, day: string) {
+export function activeOverride(records: Override[], teacher: string, day: string, appointment?: string) {
   const revisions = new Map<string, Override>();
-  records.filter(r => r.teacher === teacher).forEach(r => revisions.set(r.start, r));
+  records.filter(r => r.teacher === teacher && r.appointment === appointment).forEach(r => revisions.set(r.start, r));
   const all = [...revisions.values()];
   const reset = all.filter(r => r.reset && r.start <= day).map(r => r.start).sort().at(-1) || '';
   return all.filter(r => r.start >= reset && r.start <= day && (!r.end || r.end >= day)).sort((a, b) => b.start.localeCompare(a.start))[0];
@@ -174,7 +174,7 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
     rememberTimetable(teacher);
     setClassEdit(undefined);
     setNameDraft(undefined); setNameStatus('');
-    const current = activeOverride(data.overrides || [], teacher, viewDay);
+    const current = activeOverride(data.overrides || [], teacher, viewDay, data.dataset.teachers[teacher]?.replaces ? data.dataset.teachers[teacher].staffingPeriod?.id : undefined);
     const next = { _generation: data.generation, teacher, start: viewDay, end: current?.end || '', cells: week(data.dataset, teacher), links: (current?.groups || []).map(g => Object.keys(g.before)).filter(g => g.length > 1), basis: data.basis, reset: false };
     baseline.current = next;
     setDraft(next);
@@ -188,7 +188,7 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
     setBusy(true); setError('');
     try {
       const result = await api<Orari>(endpoint(start));
-      const current = activeOverride(result.overrides || [], draft.teacher, start);
+      const current = activeOverride(result.overrides || [], draft.teacher, start, result.dataset.teachers[draft.teacher]?.replaces ? result.dataset.teachers[draft.teacher].staffingPeriod?.id : undefined);
       const next = { _generation: result.generation, teacher: draft.teacher, start, end: current?.end || '', cells: week(result.dataset, draft.teacher), links: (current?.groups || []).map(g => Object.keys(g.before)).filter(g => g.length > 1), basis: result.basis, reset: false };
       setData(result); setViewDay(start);
       baseline.current = next;
@@ -309,8 +309,11 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
       const staffing = data?.dataset.teachers[g.id];
       const managed = staffing?.managedPerson || staffing?.coveredBy || staffing?.replaces || staffing?.continuousAbsence;
       const editing = draft?.teacher === g.id;
-      const current = activeOverride(data?.overrides || [], g.id, viewDay);
-      const records = (data?.overrides || []).filter(r => r.teacher === g.id).filter((r, i, all) => !all.slice(i + 1).some(other => other.start === r.start));
+      const hours = editing && draft ? Object.values(draft.cells) : Object.values(week(data!.dataset, g.id));
+      const availableHours = hours.filter(hour => hour && (hour.activities?.length ? hour.activities : [hour.special || '']).every(code => data?.hourTypes?.[`code:${code}`]?.available));
+      const enabledHours = availableHours.filter(hour => !hour?.disabled).length;
+      const current = activeOverride(data?.overrides || [], g.id, viewDay, staffing?.replaces ? staffing.staffingPeriod?.id : undefined);
+      const records = (data?.overrides || []).filter(r => r.teacher === g.id).filter((r, i, all) => !all.slice(i + 1).some(other => other.start === r.start && other.appointment === r.appointment));
       const upcoming = records.filter(r => r.start > viewDay && !r.reset && r.groups.length).sort((a, b) => a.start.localeCompare(b.start))[0];
       const marker = current?.groups.length ? current : upcoming;
       const review = current?.groups.some(group => group.conflicts.some(c => !c.effective || c.effective <= viewDay));
@@ -318,7 +321,7 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
         <div className="orari-card-header"><h3>{staffing?.replaces && <><del>{name(staffing.replaces)}</del>{' → '}</>}{g.importedName && <><del className="orari-imported-name">{g.importedName}</del>{' '}</>}{g.name} <small>{g.code}</small></h3><div className="orari-card-actions">
           {marker && <span className="orari-modified">MODIFICATO · dal {dateLabel(marker.start)}{marker.end ? ` al ${dateLabel(marker.end)}` : ''}{marker.start > viewDay ? ' · programmato' : ''}</span>}
           {review && <span className="orari-review">Da verificare</span>}
-          <button className="ui-button" disabled={busy || editing || !!managed} onClick={() => begin(g.id)} aria-label={`Modifica orario di ${g.name}`}>Modifica orario</button>
+          <button className="ui-button" disabled={busy || editing || (!!managed && !staffing?.replaces)} onClick={() => begin(g.id)} aria-label={`Modifica orario di ${g.name}`}>Modifica orario</button>
           <button className="ui-button" disabled={busy || !!managed} onClick={() => beginName(g.id)} aria-label={`Modifica nome di ${g.name}`}>Modifica nome</button>
         </div></div>
         {managed && <p className="orari-staffing-status">{staffing?.continuousAbsence && 'Assenza prolungata · '}{staffing?.coveredBy ? `Coperto da ${name(staffing.coveredBy)}` : staffing?.replaces ? `Supplente di ${name(staffing.replaces)}` : 'Identità personale'}{staffing?.staffingPeriod && ` · dal ${dateLabel(staffing.staffingPeriod.start)}${staffing.staffingPeriod.end ? ` al ${dateLabel(staffing.staffingPeriod.end)}` : ' · in corso'}`} · Gestito in Amministrazione</p>}
@@ -335,6 +338,7 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
             <button type="button" className="ui-button" disabled={busy} onClick={() => { rememberTimetable(g.id); setNameDraft(undefined); setError(''); }}>Annulla</button>
           </div>
         </form>}
+        {!!availableHours.length && <p className="orari-cdc">Disponibilità supplenze: {Math.round(enabledHours / availableHours.length * 100)}% · {enabledHours}/{availableHours.length} ore</p>}
         {g.cdcName && <p className="orari-cdc" title={`${g.cdc ? g.cdc + ' · ' : ''}${g.cdcName}`}>{g.cdc ? `${g.cdc} · ` : ''}{g.cdcName}</p>}
         {!!records.length && <details className="orari-history" open={!!upcoming || editing}><summary>Modifiche salvate ({records.length})</summary>{records.map(r => <div className="orari-history-row" key={r.id}><button disabled={busy || editing} onClick={() => { if (r.start === viewDay) { begin(g.id); } else { discard(); setViewDay(r.start); } }}>{r.reset ? 'Ripristino' : 'Modifica'} dal {dateLabel(r.start)}{r.end ? ` al ${dateLabel(r.end)}` : ''}</button><button className="ui-button" disabled={busy} aria-label={`Elimina modifica di ${g.name} dal ${dateLabel(r.start)}`} onClick={() => remove(r)}>Elimina</button></div>)}</details>}
         {deletion?.record.teacher === g.id && <div className="orari-impact" aria-label="Conferma eliminazione"><p>Eliminare la modifica dal {dateLabel(deletion.record.start)}? {deletion.impact.days.reduce((sum, d) => sum + d.issues.length, 0)} assegnazioni da verificare. Le assegnazioni restano conservate.</p>{deletion.impact.overlaps?.map(i => <p key={`${i.day}|${i.key}|${i.message}`}>{dateLabel(i.day)} · {i.key}: {i.message}</p>)}<details><summary>Mostra dettagli</summary>{deletion.impact.days.filter(d => d.issues.length > 0).map(d => <div key={d.day}><p>{dateLabel(d.day)}</p>{d.issues.map(i => <p key={i.key}>{i.key}: {i.message}</p>)}</div>)}</details><button className="ui-button ui-button-primary" disabled={busy} onClick={() => remove(deletion.record, deletion)}>Conferma ed elimina</button> <button className="ui-button" disabled={busy} onClick={() => setDeletion(undefined)}>Annulla</button></div>}
@@ -343,12 +347,12 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
             <label>Dal<input type="date" required value={draft.start} disabled={busy} onChange={e => startAt(e.target.value)} /></label>
             <label>Al<input aria-label="Fino al (facoltativo)" type="date" min={draft.start} value={draft.end} disabled={busy || draft.reset} onChange={e => change({ end: e.target.value })} /></label>
             <button className="ui-button ui-button-primary" disabled={busy || (!!draft.end && draft.end < draft.start)} onClick={() => save()}>{busy ? <Loading label="Salvataggio…" reserve="Salva" /> : 'Salva'}</button>
-            <button className="ui-button" disabled={busy} onClick={() => { if (data) change({ reset: true, end: '', cells: week(data.imported, g.id) }); }}>Ripristina</button>
+            <button className="ui-button" disabled={busy} onClick={() => { if (data) change({ reset: true, end: '', cells: week(staffing?.replaces ? data.editBaseline || data.imported : data.imported, g.id) }); }}>Ripristina</button>
             <button className="ui-button" disabled={busy} onClick={discard}>Annulla</button>
           </div>
           <p className="orari-edit-hint">Trascina per spostare o scambiare · Seleziona una cella per aggiungere o modificare un’ora</p>
           <span className="sr-only">Per spostare con la tastiera: Alt e frecce su un’ora modificabile.</span>
-          {review && <details className="orari-conflicts"><summary>Modifiche sospese dopo l’importazione</summary><p>Ricrea le modifiche sulla nuova base oppure salva per scartarle.</p>{current?.groups.filter(group => group.conflicts.some(c => !c.effective || c.effective <= viewDay)).map((group, i) => <p key={i}>{Object.entries(group.after).map(([slot, l]) => `${DAY_LABELS[slot.split('|')[0]]} ${slot.split('|')[1]}ª: ${l ? (l.activities || [l.special]).join('/') : 'vuota'}`).join(' · ')}</p>)}</details>}
+          {review && <details className="orari-conflicts"><summary>Modifiche sospese: orario di partenza cambiato</summary><p>Ricrea le modifiche sulla nuova base oppure salva per scartarle.</p>{current?.groups.filter(group => group.conflicts.some(c => !c.effective || c.effective <= viewDay)).map((group, i) => <p key={i}>{Object.entries(group.after).map(([slot, l]) => `${DAY_LABELS[slot.split('|')[0]]} ${slot.split('|')[1]}ª: ${l ? (l.activities || [l.special]).join('/') : 'vuota'}`).join(' · ')}</p>)}</details>}
           {draft.reset && <p className="orari-edit-hint" role="status">Ripristino dell’orario originale dal {dateLabel(draft.start)} · Salva per confermare</p>}
           {impact && <div className="orari-impact" aria-label="Conferma modifica"><p>{impact.days.reduce((sum, d) => sum + d.issues.length, 0)} assegnazioni da verificare. Le assegnazioni restano conservate.</p>{impact.overlaps?.map(i => <p key={`${i.day}|${i.key}|${i.message}`}>{dateLabel(i.day)} · {i.key}: {i.message}</p>)}<details><summary>Mostra dettagli</summary>{impact.days.filter(d => d.issues.length > 0).map(d => <div key={d.day}><p>{dateLabel(d.day)}</p>{d.issues.map(i => <p key={i.key}>{i.key}: {i.message}</p>)}</div>)}</details><button className="ui-button ui-button-primary" disabled={busy} onClick={() => save(impact)}>Conferma e salva</button> <button className="ui-button" disabled={busy} onClick={() => setImpact(undefined)}>Indietro</button></div>}
         </>}

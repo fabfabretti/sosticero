@@ -141,8 +141,8 @@ def full_groups(base, target, classes, codes, role=None, links=None, rules=None,
     return result
 
 
-def selected(document, teacher, day):
-    records = [r for r in document['records'] if r['teacher'] == teacher]
+def selected(document, teacher, day, appointment=None):
+    records = [r for r in document['records'] if r['teacher'] == teacher and r.get('appointment') == appointment]
     latest = {}
     for r in records:
         latest[r['start']] = r
@@ -158,14 +158,19 @@ def blocked(group, version, ds, teacher, legacy=True):
     return suspended or wrong_role or teacher not in ds['teachers'] or any(ds['lessons'].get(f'{teacher}|{k}') != v for k, v in group['before'].items())
 
 
-def apply(document, version, ds, day):
+def apply(document, version, ds, day, person=False):
     result = dict(ds, lessons=dict(ds['lessons']))
     for teacher in ds['teachers']:
-        record = selected(document, teacher, day)
+        appointment = ds['teachers'][teacher].get('staffingPeriod', {}).get('id') if person else None
+        if person and (not appointment or not ds['teachers'][teacher].get('replaces')):
+            continue
+        record = selected(document, teacher, day, appointment)
         if not record or record['reset']:
             continue
+        if person and record['source'] != ds['teachers'][teacher]['staffingPeriod']['source']:
+            continue
         for group in record['groups']:
-            if blocked(group, version, ds, teacher, record.get('format') != 2):
+            if blocked(group, version, ds, teacher, record.get('format') not in (2, 3)):
                 continue
             for key, value in group['after'].items():
                 slot = f'{teacher}|{key}'
@@ -185,8 +190,17 @@ def reconcile(document, history):
             following = next((v['effective'] for v in history['versions'] if v['effective'] and v['effective'] > start), None)
             if (record['end'] and start > record['end']) or (following and following <= record['start']):
                 continue
+            basis = version['dataset']
+            if record.get('format') == 3:
+                from .timetables import staffing_baseline
+                day = max(record['start'], start)
+                basis = staffing_baseline(history, day)
+                teacher = basis['teachers'].get(record['teacher'], {})
+                period = teacher.get('staffingPeriod', {})
+                if not teacher.get('replaces') or period.get('id') != record['appointment'] or period.get('source') != record['source']:
+                    continue
             for index, group in enumerate(record['groups']):
-                conflict = blocked(group, version, version['dataset'], record['teacher'], record.get('format') != 2)
+                conflict = blocked(group, version, basis, record['teacher'], record.get('format') not in (2, 3))
                 if conflict and not any(c['id'] == version['id'] for c in group['conflicts']):
                     group['conflicts'].append(dict(id=version['id'], effective=version['effective']))
                 report.append(dict(teacher=record['teacher'], start=record['start'], version=version['id'], group=index, review=bool(conflict)))
@@ -194,13 +208,20 @@ def reconcile(document, history):
 
 
 def propose(document, history, data, rules=None):
-    from .timetables import version
+    from .timetables import version, staffing_baseline
     if set(data) - {'teacher', 'start', 'end', 'cells', 'reset', 'basis', 'token', 'links'}:
         raise ValueError('Campi modifica non validi.')
     teacher, start, end = data.get('teacher'), iso(data.get('start')), data.get('end')
+    if not isinstance(teacher, str):
+        raise ValueError('Docente non presente nell’orario.')
     if end is not None and iso(end) < start:
         raise ValueError('La fine precede l’inizio.')
     imported = version(history, start)['dataset']
+    resolved = staffing_baseline(history, start)
+    person = resolved['teachers'].get(teacher, {})
+    appointment = person.get('staffingPeriod') if person.get('replaces') else None
+    if appointment:
+        imported = resolved
     if not isinstance(teacher, str) or teacher not in imported['teachers']:
         raise ValueError('Docente non presente nell’orario.')
     reset = data.get('reset', False)
@@ -216,7 +237,10 @@ def propose(document, history, data, rules=None):
     classes = {c for v in history['versions'] for c in v['dataset']['classes']}
     edits = [] if reset else full_groups(cells(imported, teacher), data.get('cells'), classes, codes, imported['teachers'][teacher]['role'], data.get('links'), known_rules)
     result = deepcopy(document)
-    result['records'].append(dict(id=uuid4().hex, teacher=teacher, start=start, end=end, reset=reset, groups=edits, format=2))
+    record = dict(id=uuid4().hex, teacher=teacher, start=start, end=end, reset=reset, groups=edits, format=2)
+    if appointment:
+        record.update(format=3, appointment=appointment['id'], source=appointment['source'])
+    result['records'].append(record)
     return reconcile(result, history)
 
 
@@ -224,11 +248,12 @@ def remove(document, data):
     if set(data) - {'teacher', 'start', 'id', 'basis', 'token', 'delete'} or data.get('delete') is not True:
         raise ValueError('Richiesta eliminazione non valida.')
     teacher, start, identifier = data.get('teacher'), iso(data.get('start')), data.get('id')
-    latest = next((r for r in reversed(document['records']) if r['teacher'] == teacher and r['start'] == start), None)
+    requested = next((r for r in document['records'] if r['id'] == identifier and r['teacher'] == teacher and r['start'] == start), None)
+    latest = next((r for r in reversed(document['records']) if requested and r['teacher'] == teacher and r['start'] == start and r.get('appointment') == requested.get('appointment')), None)
     if not latest or latest['id'] != identifier:
         raise ValueError('Modifica non trovata o già aggiornata.')
     result = deepcopy(document)
-    deleted = {r['id'] for r in result['records'] if r['teacher'] == teacher and r['start'] == start}
+    deleted = {r['id'] for r in result['records'] if r['teacher'] == teacher and r['start'] == start and r.get('appointment') == requested.get('appointment')}
     result['records'] = [r for r in result['records'] if r['id'] not in deleted]
     result['evidence'] = [e for e in result['evidence'] if e['record'] not in deleted]
     return result, []
@@ -239,18 +264,20 @@ def validate(document, history, rules=None):
         if not isinstance(document, dict) or set(document) != {'schema', 'records', 'evidence'} or type(document['schema']) is not int or document['schema'] != 1 or not isinstance(document['records'], list) or not isinstance(document['evidence'], list):
             raise ValueError()
         ids = set()
-        catalog = {i for v in history['versions'] for i in v['dataset']['teachers']}
+        from .appointments import catalog as people
+        catalog = set(people(history))
         versions = {v['id']: v for v in history['versions']}
         for r in document['records']:
             legacy = 'format' not in r
-            if set(r) != ({'id', 'teacher', 'start', 'end', 'reset', 'groups'} if legacy else {'id', 'teacher', 'start', 'end', 'reset', 'groups', 'format'}) or (not legacy and (type(r['format']) is not int or r['format'] != 2)) or not isinstance(r['id'], str) or not r['id'] or r['id'] in ids or r['teacher'] not in catalog or type(r['reset']) is not bool or not isinstance(r['groups'], list):
+            fields = {'id', 'teacher', 'start', 'end', 'reset', 'groups'} | (set() if legacy else {'format'}) | ({'appointment', 'source'} if r.get('format') == 3 else set())
+            if set(r) != fields or (not legacy and (type(r['format']) is not int or r['format'] not in (2, 3))) or (r.get('format') == 3 and any(not isinstance(r.get(k), str) or not r[k] for k in ('appointment', 'source'))) or not isinstance(r['id'], str) or not r['id'] or r['id'] in ids or r['teacher'] not in catalog or type(r['reset']) is not bool or not isinstance(r['groups'], list):
                 raise ValueError()
             ids.add(r['id'])
             iso(r['start'])
             if r['end'] is not None and iso(r['end']) < r['start'] or r['reset'] and (r['end'] is not None or r['groups']):
                 raise ValueError()
             from .timetables import version
-            teacher = version(history, r['start'])['dataset']['teachers'].get(r['teacher'])
+            teacher = version(history, r['start'])['dataset']['teachers'].get(r['teacher']) or people(history).get(r['teacher'])
             if teacher is None:
                 teacher = next(v['dataset']['teachers'][r['teacher']] for v in reversed(history['versions']) if r['teacher'] in v['dataset']['teachers'])
             used = set()

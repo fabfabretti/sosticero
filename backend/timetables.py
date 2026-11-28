@@ -21,8 +21,8 @@ def version(history, day):
     return next(v for v in reversed(history['versions']) if v['effective'] is None or v['effective'] <= day)
 
 
-def dataset(history, day):
-    """Keep historical IDs addressable without making inactive teachers candidates."""
+def staffing_baseline(history, day):
+    """Resolve imported hours and source edits to their dated owners."""
     chosen = version(history, day)
     active = overrides.apply(history.get('_overrides', overrides.empty()), chosen, chosen['dataset'], day)
     selected = dict(active, teachers=dict(active['teachers']))
@@ -37,6 +37,13 @@ def dataset(history, day):
     selected['classes'] = sorted(classes)
     selected['receptions'] = receptions.on_day(history.get('_receptions', receptions.empty()), day)
     selected = appointments.resolve(selected, history.get('_appointments', appointments.empty()), day)
+    return selected
+
+
+def dataset(history, day):
+    """Keep historical IDs addressable without making inactive teachers candidates."""
+    selected = staffing_baseline(history, day)
+    selected = overrides.apply(history.get('_overrides', overrides.empty()), version(history, day), selected, day, person=True)
     selected['studentGroups'] = student_groups.on_day(history.get('_studentGroups', student_groups.empty()), day)
     return selected
 
