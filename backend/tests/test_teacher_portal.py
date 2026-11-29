@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi.testclient import TestClient
 from backend.main import create_app
 from backend.storage import Store
-from backend import timetables, appointments
+from backend import timetables, appointments, teacher_names
 from backend.domain import normalize_dataset
 from backend.teacher_access import TeacherAccess
 from backend.tests.test_recovery import fixture, DAY
@@ -24,6 +24,7 @@ class TeacherPortalTest(unittest.TestCase):
         self.history = timetables.baseline(normalize_dataset(fixture()))
         with Store(str(self.path)).connect() as db:
             Store(str(self.path)).write(db, 'timetables', self.history)
+            Store(str(self.path)).write(db, 'teacherNames', teacher_names.canonical_from_legacy(self.history, teacher_names.empty()))
         self.admin = self.client()
         result = self.admin.post('/api/auth/login', json={'username':'admin','password':'a-safe-password'}).json()
         self.admin.headers.update({'X-CSRF-Token': result['csrf'], 'X-Data-Generation': str(result['generation'])})

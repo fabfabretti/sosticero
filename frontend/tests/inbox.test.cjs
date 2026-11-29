@@ -66,7 +66,7 @@ test('Inbox blocks invalid acceptance, resolves teacher, accepts and exposes his
   });
   h.render(); await settle();
   assert.equal(button(h, 'Accetta').props.disabled, true);
-  h.render().find(n => n.type === 'select').props.onChange({ target: { value: 'a' } }); await settle();
+  h.render().find(n => n.type?.name === 'InboxTeacherPicker').props.onSelect('a'); await settle();
   assert.equal(button(h, 'Accetta').props.disabled, false);
   h.responses['inbox?history=false'] = [];
   button(h, 'Accetta').props.onClick(); await settle();
@@ -114,7 +114,7 @@ test('Matched names lead each row; only unknown or ambiguous names offer reassig
   const nodes = h.render();
   const rows = nodes.filter(n=>n.type==='article');
   assert.equal(rows[0].props.children[0].props.className, 'inbox-person');
-  assert.equal(nodes.filter(n=>n.type==='select').length, 2);
+  assert.equal(nodes.filter(n=>n.type?.name==='InboxTeacherPicker').length, 2);
   assert.deepEqual(nodes.filter(n=>n.type==='time').map(text), Array(3).fill('16/10/2026 10.10.54'));
   assert.ok(text(rows[1].props.children[0]).startsWith('Anan→'));
 });

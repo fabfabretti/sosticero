@@ -789,7 +789,7 @@ test('daily keyboard, invalidation, composition and failed save preserve draft',
   submitEntry(a); assert.equal(a.requests.length, 0);
   a.key({ key: 'Escape', preventDefault() {} }); assert.equal(search(a), undefined); openEntry(a); assert.equal(search(a).props.value, '');
 });
-test('availability and class entries omit classification while defaults and campus persist', async () => {
+test('availability omits classification while class entries retain it and campus persists', async () => {
   const a = await loaded(entryData); openEntry(a); clickText(a, 'Last minute'); clickText(a, 'A disposizione');
   assert.ok(!a.render().some(n => n.props?.children === 'Last minute'));
   a.render().find(n => n.props?.className === 'dis-location').props.children[1].props.onChange({ target: { value: 'succursale' } });
@@ -798,9 +798,9 @@ test('availability and class entries omit classification while defaults and camp
   await resolveEntry(a); search(a).props.onChange({ target: { value: 'bar' } }); submitEntry(a);
   assert.equal(JSON.parse(a.requests[0].options.body).site, 'succursale'); await resolveEntry(a);
   clickText(a, 'A disposizione'); search(a).props.onChange({ target: { value: '1A' } });
-  assert.ok(!a.render().some(n => n.props?.children === 'Last minute')); submitEntry(a);
-  const body = JSON.parse(a.requests[0].options.body); assert.equal(body.group, 'cf'); assert.ok(!('classification' in body));
-  await resolveEntry(a); assert.equal(pressed(a, 'Last minute'), true);
+  assert.ok(a.render().some(n => n.props?.children === 'Last minute')); submitEntry(a);
+  const body = JSON.parse(a.requests[0].options.body); assert.equal(body.group, 'cf'); assert.equal(body.classification, null);
+  await resolveEntry(a); assert.equal(pressed(a, 'Last minute'), false);
 });
 const groupFor = (a, teacher) => {
   const nodes = a.render(), index = nodes.findIndex(n => n.type === 'button' && n.props.className === 'n' && n.props.children === teacher);
@@ -1066,8 +1066,8 @@ test('new absence note saves with teacher, survives failure and clears after suc
   clickText(a, 'A disposizione'); assert.equal(draft().props.value, '');
   draft().props.onChange({ target: { value: 'class note' } });
   search(a).props.onChange({ target: { value: '1a' } }); suggestion(a, '1A').props.onClick();
-  assert.equal(draft(), undefined); submitEntry(a);
-  assert.ok(!('note' in JSON.parse(a.requests[0].options.body))); await resolveEntry(a);
+  assert.equal(draft().props.value, 'class note'); submitEntry(a);
+  assert.equal(JSON.parse(a.requests[0].options.body).note, 'class note'); await resolveEntry(a);
   search(a).props.onChange({ target: { value: 'bar' } });
   draft().props.onChange({ target: { value: 'date note' } });
   a.render().find(n => n.props?.className === 'd').props.onClick(); a.render();

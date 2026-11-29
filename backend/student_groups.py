@@ -72,9 +72,10 @@ def label(group):
     return 'Gruppo: ' + ' + '.join(s['class'] + (f" ({s['count']})" if s['count'] is not None else '') for s in group['sources'])
 
 
-def reviews(ds, state, day):
+def reviews(ds, state, day, absent=None):
     from .domain import absences, DAYS
-    absent = absences(state, day, ds)
+    if absent is None:
+        absent = absences(state, day, ds)
     return [dict(r, status='Da valutare', key=f"{day}|{r['id']}") for r in ds.get('studentGroups', []) if r['day'] == DAYS[date.fromisoformat(day).weekday()] and r['hour'] in absent.get(r['teacher'], [])]
 
 

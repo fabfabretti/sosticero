@@ -80,12 +80,12 @@ test('Banca ore edits recurring slots and keeps notification controls out of its
   assert.equal(calls[0][1].expected['paidAvailability|0|rp'],'token');
   assert.ok(nodes.some(n=>n.type==='dialog'),'keep the slot open for more edits');
   assert.equal(search().props.value,'');
-  search().props.onChange({target:{value:'rossi mario'}}); nodes=render();
+  search().props.onChange({target:{value:'DOC01'}}); nodes=render();
   assert.ok(!nodes.some(n=>n.props.className==='sug'),'already present teachers cannot be added twice');
   nodes.find(n=>n.props['aria-label']==='Rimuovi Rossi da questa ora').props.onClick(); await new Promise(resolve=>setImmediate(resolve)); nodes=render();
   assert.deepEqual(Array.from(calls[1][1].hours),[1],'removing changes only the clicked hour');
   assert.ok(!nodes.some(n=>n.props['aria-label']==='Rimuovi Rossi da questa ora'));
-  search().props.onChange({target:{value:'rossi mario'}}); nodes=render();
+  search().props.onChange({target:{value:'DOC01'}}); nodes=render();
   nodes.find(n=>n.props.className==='sug').props.children[0].props.onClick(); await new Promise(resolve=>setImmediate(resolve)); nodes=render();
   assert.deepEqual(Array.from(calls[2][1].hours),[1,2]);
   nodes.find(n=>n.props.children==='Fatto').props.onClick(); nodes=render();
