@@ -1,4 +1,5 @@
 import { Loading, LoadingRegion, paintLoading } from './Loading';
+import { ArticulationEditor } from './ArticulationEditor';
 import { useQuietRefresh } from './useQuietRefresh';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { buildTeacherTimetables, norm, teacherSearchText, DAYS, HOURS } from './timetables';
@@ -11,6 +12,7 @@ type Dataset = {
   teachers: Record<string, { id: string; name: string; role?: string; code?: string; retired?: boolean; managedPerson?: boolean; coveredBy?: string; replaces?: string; continuousAbsence?: boolean; staffingPeriod?: { id: string; start: string; end: string | null } }>;
   lessons: Record<string, Lesson>;
   classes?: string[];
+  articulations?: { groups: { id: string; class: string; name: string }[]; scopes: { class: string; slot: string; groups: string[] | null }[]; conflicts: { class: string; slot: string }[] };
   receptions?: Reception[];
   studentGroups?: StudentGroup[];
   excludedPOT?: Record<string, Lesson>;
@@ -269,6 +271,8 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
       <span className="sub">Salva o annulla le modifiche prima di esportare.</span>
       </>}
     </div>
+    {!!data?.dataset.articulations?.conflicts.length && <div className="ui-notice ui-notice-error" role="alert">Articolazioni da verificare: {data.dataset.articulations.conflicts.map(c => `${c.class} · ${c.slot}`).join(', ')}</div>}
+    {view === 'classes' && <ArticulationEditor key={viewDay} api={api} dataset={data?.dataset} day={viewDay} onDirty={setGroupDirty} onSaved={async () => { invalidateRefresh(); await quietRefresh(); }} />}
     {view === 'teachers' && <div inert={!ready || busy || !!draft}><StudentGroupEditor key={viewDay} api={api} day={viewDay} onDirty={setGroupDirty} onSaved={async () => { invalidateRefresh(); await quietRefresh(); }} /></div>}
     <div className="orari-legend" aria-label="Legenda sedi">
       <span className="campus-centrale"><i aria-hidden="true" />C · Centrale</span>
@@ -440,7 +444,12 @@ export function ClassTimetables({ dataset, query, scope, ready }: { dataset?: Da
     <table className="orari-grid" aria-label={`Orario della classe ${className}`}><thead><tr><th scope="col">Ora</th>{DAYS.map(d => <th key={d} scope="col">{DAY_LABELS[d]}</th>)}</tr></thead><tbody>{HOURS.map(h => <tr key={h}><th scope="row">{h}ª</th>{DAYS.map(d => <td key={d}>{slots.get(`${d}|${h}`)?.map(({ teacher, lesson, group }, i) => {
       const site = group?.site || lesson?.site;
       const teacherName = dataset?.teachers[teacher]?.name || teacher;
-      const details = group ? `Gruppo · ${groupLabel(group)} · ${group.room}` : [...(lesson?.activities || (lesson?.special ? [lesson.special] : [])), lesson?.room].filter(Boolean).join(' · ');
+      const slot = `${teacher}|${d}|${h}`;
+      const scope = dataset?.articulations?.scopes.find(s => s.class === className && s.slot === slot);
+      const conflict = dataset?.articulations?.conflicts.some(s => s.class === className && s.slot === slot);
+      const groupNames = scope?.groups?.map(id => dataset?.articulations?.groups.find(g => g.id === id)?.name || id).join(', ');
+      const articulation = conflict || (scope && scope.groups === null) ? 'Articolazione da verificare' : groupNames ? `${className} [${groupNames}]` : '';
+      const details = group ? `Gruppo · ${groupLabel(group)} · ${group.room}` : [articulation, ...(lesson?.activities || (lesson?.special ? [lesson.special] : [])), lesson?.room].filter(Boolean).join(' · ');
       return <span key={`${teacher}-${i}`} className={`orari-session campus-${site || 'unknown'}${lesson?.disabled ? ' orari-disabled' : ''}`}><span className="orari-session-label">{teacherName}{details && <><br /><small>{details}</small></>}</span><span className="orari-site" title={site === 'centrale' ? 'Centrale' : site === 'succursale' ? 'Succursale' : 'Sede ignota'}>{site === 'centrale' ? 'C' : site === 'succursale' ? 'S' : '?'}</span></span>;
     })}</td>)}</tr>)}</tbody></table>
   </div>)}</ProgressiveTimetables></>;

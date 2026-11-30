@@ -34,7 +34,7 @@ Recovery assignments (**RP**) reduce eligible outstanding debt. Dated permits ex
 
 ### Orari and receptions
 
-Browse teacher timetables at a selected date, including lessons, activities, rooms, campuses, co-teachers and receptions. Search by teacher name or code.
+Browse teacher timetables at a selected date, including lessons, activities, rooms, campuses, co-teachers and receptions. Search by teacher name or code. Named class articulations can be configured in the class timetable; see [Articolazioni di classe](docs/articolazioni.md).
 
 Administrators import complete JSON timetables with an effective date and review the impact before confirmation. Versions preserve earlier timetable periods. Teacher IDs must remain stable across imports. Removed teachers remain historical references.
 

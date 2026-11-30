@@ -15,7 +15,7 @@ from .domain import DAYS, absences, normalize_dataset, rows, candidates, manual_
 from .storage import Store, EMPTY
 from . import backup, attachments, concurrency, auth, display, publication, teacher_access
 from .hour_types import merge_types, validate_types
-from . import statistics, recovery, timetables, overrides, teacher_names, availability, receptions, paid, appointments, paid_finance, permit_context, student_groups
+from . import statistics, recovery, timetables, overrides, teacher_names, availability, receptions, paid, appointments, paid_finance, permit_context, student_groups, articulations
 from zoneinfo import ZoneInfo
 from hashlib import sha256
 from copy import deepcopy
@@ -137,6 +137,7 @@ def create_app(path=None, seed=None):
             value['_overrides'] = store.read(db, 'timetableOverrides', overrides.empty())
             value['_receptions'] = store.read(db, 'receptions', receptions.empty())
             value['_studentGroups'] = store.read(db, 'studentGroupHours', student_groups.empty())
+            value['_articulations'] = store.read(db, 'articulations', articulations.empty())
             value['_appointments'] = store.read(db, 'teacherAppointments', appointments.empty())
         return value
 
@@ -257,6 +258,9 @@ def create_app(path=None, seed=None):
         if ds is None:
             raise ValueError('Carica prima un orario.')
         return ds, load_state(db)
+
+    def class_ids(ds):
+        return set(ds['classes']) | {g['id'] for g in ds.get('articulations', {}).get('groups', [])}
 
     def load_state(db):
         state = store.read(db, 'state', EMPTY)
@@ -701,6 +705,85 @@ def create_app(path=None, seed=None):
                     basis=timetables.digest(history), imported=selected['dataset'] if history else ds,
                     editBaseline=timetables.staffing_baseline(history, viewed) if history else ds,
                     overrides=records, hourTypes=hour_types))
+
+    @app.get('/api/articulations')
+    def get_articulations():
+        with store.connect() as db:
+            history = read_history(db)
+            if not history:
+                raise ValueError('Carica prima un orario.')
+            document = history['_articulations']
+            return dict(document=document, revision=timetables.digest(document))
+
+    def articulation_plan(db, data):
+        history = read_history(db)
+        if not history:
+            raise ValueError('Carica prima un orario.')
+        if data.get('revision') != timetables.digest(history['_articulations']):
+            raise HTTPException(409, 'Articolazioni modificate: ricarica prima di salvare.')
+        document = articulations.validate_catalog(data.get('document'), history)
+        state = store.read(db, 'state', EMPTY)
+        facts = store.read(db, 'statistics', statistics.empty())
+        removed = {g['id'] for g in history['_articulations']['groups']} - {g['id'] for g in document['groups']}
+        if any(identifier in entries for entries in state.get('cf', {}).values() for identifier in removed) or any(
+            key.split('|')[-1] in removed or bool(set(assignment.get('groups', [])) & removed)
+            for entries in state.get('asg', {}).values() for key, assignment in entries.items()
+        ) or any(row.get('c') in removed for fact in facts.get('days', {}).values() for row in fact.get('demand', {}).values()):
+            raise ValueError('Articolazione usata in registrazioni storiche: conservarla e impostare una data di fine.')
+        rules = store.read(db, 'hourTypes', {})
+        proposed = dict(history, _articulations=document)
+        old_ids = {g['id'] for g in history['_articulations']['groups']}
+        for d, entries in state.get('cf', {}).items():
+            active_ids = {g['id'] for g in articulations.on_day(document, d)['groups']}
+            if any(i in old_ids and i not in active_ids for i in entries):
+                raise ValueError('La modifica escluderebbe un’assenza di articolazione già registrata.')
+        changed = []
+        for d in timetables.dates(state, facts):
+            if articulations.on_day(history['_articulations'], d) == articulations.on_day(document, d):
+                continue
+            before = timetables.dataset(history, d)
+            after = timetables.dataset(proposed, d)
+            old_rows, new_rows = rows(before, state, d), rows(after, state, d)
+            issues = timetables.issues(after, state, d, merge_types(after, rules))
+            if old_rows != new_rows or issues:
+                changed.append(dict(day=d, before=old_rows, after=new_rows, issues=issues))
+        conflicts = []
+        for scope in document['scopes']:
+            actual = timetables.dataset(dict(history, _articulations=articulations.empty()), scope['start'])
+            if actual['lessons'].get(scope['slot']) != scope['basis']:
+                conflicts.append(dict(slot=scope['slot'], className=scope['class'], start=scope['start']))
+        token = timetables.digest([history, state, facts, rules, document])
+        return proposed, state, facts, dict(days=changed, conflicts=conflicts, token=token)
+
+    @app.post('/api/articulations/preview')
+    def preview_articulations(data: dict):
+        with store.connect() as db:
+            db.execute('BEGIN')
+            *_, impact = articulation_plan(db, data)
+            return impact
+
+    @app.post('/api/articulations')
+    def save_articulations(data: dict):
+        with store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            history, state, facts, impact = articulation_plan(db, data)
+            if data.get('confirm') is not True or data.get('token') != impact['token']:
+                raise HTTPException(409, 'Anteprima scaduta: verifica nuovamente le articolazioni.')
+            if impact['conflicts']:
+                raise ValueError('Associazioni incompatibili con l’orario: verifica le ore indicate.')
+            try:
+                snapshot = backup.backup_database(str(database), str(backup_dir))
+            except Exception as exc:
+                raise ValueError('Backup prima del salvataggio fallito. Nessun dato modificato.') from exc
+            days = [item['day'] for item in impact['days']]
+            updated = timetables.sync(history, state, facts, days, revalidate=True)
+            for d in days:
+                campus_notices.reconcile(timetables.dataset(history, d), state, d)
+            store.write(db, 'articulations', history['_articulations'])
+            store.write(db, 'state', state)
+            store.write(db, 'statistics', updated)
+            identities.generation(advance=True)
+        return dict(ok=True, backup=snapshot, impact=impact)
 
     @app.get('/api/student-groups')
     def get_student_groups(day: date | None = None):
@@ -1183,9 +1266,9 @@ def create_app(path=None, seed=None):
             for d in days:
                 ds, _ = load(db, d)
                 active = timetables.dataset(read_history(db), d)
-                if e.id not in (ds['classes'] if e.group == 'cf' else ds['teachers']):
+                if e.id not in (class_ids(ds) if e.group == 'cf' else ds['teachers']):
                     raise ValueError('Docente o classe sconosciuto.')
-                if e.hours is not None and e.id not in state[e.group].get(d, {}) and e.id not in (active['classes'] if e.group == 'cf' else active['teachers']):
+                if e.hours is not None and e.id not in state[e.group].get(d, {}) and e.id not in (class_ids(active) if e.group == 'cf' else active['teachers']):
                     raise ValueError('Docente o classe non attivo nella data selezionata.')
                 if e.group != 'cf' and e.hours and (ds['teachers'][e.id].get('unavailable') or ds['teachers'][e.id].get('retired')):
                     raise ValueError('Docente non attivo: gestisci assenze prolungate e supplenze in Amministrazione.')
@@ -1366,23 +1449,24 @@ def create_app(path=None, seed=None):
             images = attachments.export(db, state)
             labels = canonical_names(db)
             finance = store.read(db, 'paidFinance', paid_finance.empty())
-        return dict(schema=14, teacherQualificationsVersion=1, studentGroupHours=history['_studentGroups'], paidFinance=finance, teacherAppointments=history['_appointments'], receptions=history['_receptions'], teacherNames=labels, timetables={k: v for k, v in history.items() if not k.startswith('_')}, timetableOverrides=history['_overrides'], attachments=images, datasetId='v1:'+','.join(sorted(ds['teachers'])), hourTypes=rules, statistics=facts, **state)
+        return dict(schema=15, articulations=history['_articulations'], teacherQualificationsVersion=1, studentGroupHours=history['_studentGroups'], paidFinance=finance, teacherAppointments=history['_appointments'], receptions=history['_receptions'], teacherNames=labels, timetables={k: v for k, v in history.items() if not k.startswith('_')}, timetableOverrides=history['_overrides'], attachments=images, datasetId='v1:'+','.join(sorted(ds['teachers'])), hourTypes=rules, statistics=facts, **state)
 
     @app.post('/api/import')
     def import_state(data: dict, preview: bool = False):
         with store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            history = timetables.validate(data.get('timetables'), data.get('teacherAppointments') if data.get('schema') in (10, 11, 12, 13, 14) else None) if data.get('schema') in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14) else read_history(db)
-            history['_appointments'] = appointments.validate(data.get('teacherAppointments', appointments.empty()) if data.get('schema') in (10, 11, 12, 13, 14) else appointments.empty(), history)
+            history = timetables.validate(data.get('timetables'), data.get('teacherAppointments') if data.get('schema') in (10, 11, 12, 13, 14, 15) else None) if data.get('schema') in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) else read_history(db)
+            history['_appointments'] = appointments.validate(data.get('teacherAppointments', appointments.empty()) if data.get('schema') in (10, 11, 12, 13, 14, 15) else appointments.empty(), history)
             retained = store.read(db, 'timetableOverrides', overrides.empty())
             rules = validate_types(data['hourTypes']) if 'hourTypes' in data else None
-            document = overrides.validate(data.get('timetableOverrides'), history, rules) if data.get('schema') in (5, 6, 7, 8, 9, 10, 11, 12, 13, 14) else retained
+            document = overrides.validate(data.get('timetableOverrides'), history, rules) if data.get('schema') in (5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) else retained
             document, restore_review = overrides.reconcile(document, history)
             history['_overrides'] = document
-            reception_document = receptions.validate(data.get('receptions', receptions.empty()) if data.get('schema') in (7, 8, 9, 10, 11, 12, 13, 14) else receptions.empty(), teacher_names.catalog(history))
-            history['_studentGroups'] = student_groups.validate(data.get('studentGroupHours')) if data.get('schema') in (13, 14) else store.read(db, 'studentGroupHours', student_groups.empty())
+            reception_document = receptions.validate(data.get('receptions', receptions.empty()) if data.get('schema') in (7, 8, 9, 10, 11, 12, 13, 14, 15) else receptions.empty(), teacher_names.catalog(history))
+            history['_studentGroups'] = student_groups.validate(data.get('studentGroupHours')) if data.get('schema') in (13, 14, 15) else store.read(db, 'studentGroupHours', student_groups.empty())
+            history['_articulations'] = articulations.validate_catalog(data.get('articulations'), history) if data.get('schema') == 15 else articulations.empty()
             history['_receptions'] = reception_document
-            if data.get('schema') == 14:
+            if data.get('schema') in (14, 15):
                 labels = teacher_names.validate_canonical(data.get('teacherNames'), teacher_names.catalog(history))
             elif data.get('schema') in (6, 7, 8, 9, 10, 11, 12, 13):
                 labels = teacher_names.canonical_from_legacy(history, data.get('teacherNameOverrides'))
@@ -1391,13 +1475,13 @@ def create_app(path=None, seed=None):
                 for identifier, teacher in appointments.catalog(history).items():
                     labels['teachers'].setdefault(identifier, teacher['name'])
                 teacher_names.validate_canonical(labels, teacher_names.catalog(history))
-            if data.get('schema') not in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
+            if data.get('schema') not in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15):
                 ds, _ = load(db)
-            if data.get('schema') in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
+            if data.get('schema') in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15):
                 ds = timetables.dataset(history, datetime.now(ZoneInfo('Europe/Rome')).date().isoformat())
             identifier = data.get('datasetId')
-            compatible = identifier == 'v1:'+','.join(sorted(ds['teachers'])) if data.get('schema') in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14) else isinstance(identifier, str) and identifier.startswith('v1:') and set(identifier[3:].split(',')) <= set(ds['teachers'])
-            if type(data.get('schema')) is not int or data['schema'] not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14) or not compatible:
+            compatible = identifier == 'v1:'+','.join(sorted(ds['teachers'])) if data.get('schema') in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) else isinstance(identifier, str) and identifier.startswith('v1:') and set(identifier[3:].split(',')) <= set(ds['teachers'])
+            if type(data.get('schema')) is not int or data['schema'] not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) or not compatible:
                 raise ValueError('Archivio non compatibile.')
             from copy import deepcopy
             state = deepcopy({k: data.get(k, {}) for k in EMPTY})
@@ -1431,15 +1515,15 @@ def create_app(path=None, seed=None):
                     for i, value in entries.items():
                         if group in attachments.GROUPS:
                             source = attachments.GROUPS[group]
-                            if i not in (ds['classes'] if source == 'cf' else ds['teachers']) or i not in state[source].get(d, {}) or not isinstance(value, str) or not value:
+                            if i not in (class_ids(ds) if source == 'cf' else ds['teachers']) or i not in state[source].get(d, {}) or not isinstance(value, str) or not value:
                                 raise ValueError('Riferimento allegato non valido.')
                         elif group in ('absenceNotes', 'classAbsenceNotes', 'permitNotes'):
                             source = {'absenceNotes': 'abs', 'classAbsenceNotes': 'cf', 'permitNotes': 'permessi'}[group]
-                            if i not in state[source].get(d, {}) or i not in (ds['classes'] if source == 'cf' else ds['teachers']) or not isinstance(value, str) or not value.strip():
+                            if i not in state[source].get(d, {}) or i not in (class_ids(ds) if source == 'cf' else ds['teachers']) or not isinstance(value, str) or not value.strip():
                                 raise ValueError('Nota senza assenza o permesso valido.')
                         elif group in ('absenceKinds', 'classAbsenceKinds', 'permitKinds'):
                             source = {'absenceKinds': 'abs', 'classAbsenceKinds': 'cf', 'permitKinds': 'permessi'}[group]
-                            if i not in state[source].get(d, {}) or i not in (ds['classes'] if source == 'cf' else ds['teachers']) or not isinstance(value, str) or value not in ('planned', 'last_minute', 'trip', 'strike', 'assembly'):
+                            if i not in state[source].get(d, {}) or i not in (class_ids(ds) if source == 'cf' else ds['teachers']) or not isinstance(value, str) or value not in ('planned', 'last_minute', 'trip', 'strike', 'assembly'):
                                 raise ValueError('Classificazione assenza non valida.')
                         elif group == 'permitCreators':
                             if i not in state['permessi'].get(d, {}) or not attribution.valid(value):
@@ -1454,7 +1538,7 @@ def create_app(path=None, seed=None):
                         elif group == 'permessi':
                             validate_permit(ds, i, value)
                         elif group in ('abs', 'dis', 'cf'):
-                            if i not in (ds['classes'] if group == 'cf' else ds['teachers']) or not isinstance(value, list) or any(type(h) is not int or h not in HOURS for h in value):
+                            if i not in (class_ids(ds) if group == 'cf' else ds['teachers']) or not isinstance(value, list) or any(type(h) is not int or h not in HOURS for h in value):
                                 raise ValueError('Ore o riferimento non valido.')
                         elif group == 'disSites':
                             if i not in ds['teachers'] or value not in (*SITES, None, ''):
@@ -1482,7 +1566,7 @@ def create_app(path=None, seed=None):
                 return dict(overrides=restore_review)
             identities.generation(advance=True)
             attachments.import_images(db, state, data, data['schema'])
-            if data['schema'] in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
+            if data['schema'] in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15):
                 write_history(db, history)
                 store.write(db, 'dataset', history['versions'][0]['dataset'])
             if rules is not None:
@@ -1492,6 +1576,7 @@ def create_app(path=None, seed=None):
             store.write(db, 'timetableOverrides', document)
             store.write(db, 'teacherNames', labels)
             store.write(db, 'studentGroupHours', history['_studentGroups'])
+            store.write(db, 'articulations', history['_articulations'])
             store.write(db, 'receptions', reception_document)
             store.write(db, 'teacherAppointments', history['_appointments'])
             store.write(db, 'paidFinance', finance)

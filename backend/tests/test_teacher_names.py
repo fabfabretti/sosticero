@@ -42,7 +42,7 @@ class TeacherNamesTest(unittest.TestCase):
         self.assertEqual(imported['rp']['name'], 'Correct Name')
         self.assertEqual(imported['new']['name'], 'New Teacher')
         archive = self.client.get('/api/export').json()
-        self.assertEqual(archive['schema'], 14)
+        self.assertEqual(archive['schema'], 15)
         self.rename(name='Later', previous='Correct Name').raise_for_status()
         self.client.post('/api/import', json=archive).raise_for_status()
         self.assertEqual(self.client.get('/api/export').json()['teacherNames'], archive['teacherNames'])

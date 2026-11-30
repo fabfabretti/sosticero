@@ -23,6 +23,7 @@ export type Lesson = { room?: string | null; disabled?: boolean; classes?: strin
 export type Dataset = {
   teachers: Record<string, { name: string; code?: string; classe_concorso?: string; cdcName?: string; retired?: boolean; coveredBy?: string; replaces?: string; continuousAbsence?: boolean }>;
   lessons: Record<string, Lesson>;
+  articulations?: { groups: { id: string; class: string; name: string }[]; scopes: { class: string; slot: string; groups: string[] | null }[]; conflicts: { class: string; slot: string }[] };
   receptions?: { teacher: string }[];
   studentGroups?: { teacher: string; day: string; hour: number; site: string; room: string; sources: { class: string; count: number | null }[] }[];
 };
@@ -44,6 +45,15 @@ export function buildTeacherTimetables(dataset: Dataset): TeacherTimetable[] {
     const [id, day, hour] = key.split("|");
     for (const c of l.classes || []) (byClass[`${day}|${hour}|${c}`] ||= []).push(id);
   }
+  const scopeFor = (slot: string, parent: string): Set<string> | null => {
+    const data = dataset.articulations;
+    if (data?.conflicts.some(s => s.class === parent && s.slot === slot)) return null;
+    const explicit = data?.scopes.find(s => s.class === parent && s.slot === slot);
+    if (explicit?.groups === null) return null;
+    if (explicit?.groups.length) return new Set(explicit.groups);
+    const ids = data?.groups.filter(g => g.class === parent).map(g => g.id) || [];
+    return new Set(ids.length ? ids : [parent]);
+  };
   return Object.entries(dataset.teachers || {})
     .filter(([, t]) => !t.retired)
     .map(([id, t]) => ({
@@ -56,10 +66,24 @@ export function buildTeacherTimetables(dataset: Dataset): TeacherTimetable[] {
         HOURS.map(h => {
           const l = dataset.lessons[`${id}|${day}|${h}`];
           if (!l) return null;
-          const classes = l.classes || [];
+          const rawClasses = l.classes || [];
           const partners = new Set<string>();
-          for (const c of classes)
-            for (const other of byClass[`${day}|${h}|${c}`] || []) if (other !== id) partners.add(other);
+          const slot = `${id}|${day}|${h}`;
+          for (const c of rawClasses) {
+            const scope = scopeFor(slot, c);
+            for (const other of byClass[`${day}|${h}|${c}`] || []) {
+              const otherScope = scopeFor(`${other}|${day}|${h}`, c);
+              if (other !== id && scope && otherScope && [...scope].some(g => otherScope.has(g))) partners.add(other);
+            }
+          }
+          const classes = rawClasses.map(c => {
+            const explicit = dataset.articulations?.scopes.find(s => s.class === c && s.slot === slot);
+            const conflict = dataset.articulations?.conflicts.some(s => s.class === c && s.slot === slot);
+            if (conflict || (explicit && explicit.groups === null)) return `${c} [articolazione da verificare]`;
+            if (!explicit?.groups?.length) return c;
+            const names = explicit.groups.map(g => dataset.articulations?.groups.find(x => x.id === g)?.name || g);
+            return `${c} [${names.join(', ')}]`;
+          });
           return {
             classes,
             site: l.site || null,

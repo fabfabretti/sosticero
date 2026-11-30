@@ -42,8 +42,11 @@ def sync(ds, state, facts, days=None, reconstructed=False, revalidate=False):
                 slots[key] = dict(context, manual=h in state['abs'].get(day, {}).get(teacher, []),
                                   permit=h in state.get('permessi', {}).get(day, {}).get(teacher, []))
         demands = {}
+        articulated = {g['class'] for g in current_ds.get('articulations', {}).get('groups', [])}
         for slot in slots.values():
             for cls in slot['classes']:
+                if cls in articulated:
+                    continue
                 if slot['h'] in state['cf'].get(day, {}).get(cls, []):
                     continue
                 key = f"{slot['h']}|{cls}"
@@ -54,6 +57,19 @@ def sync(ds, state, facts, days=None, reconstructed=False, revalidate=False):
                 cls = student_groups.row_class(group)
                 key = f"{slot['h']}|{cls}"
                 demands[key] = dict(h=slot['h'], c=cls, ids=[slot['teacher']], site=group['site'])
+        if articulated or current_ds.get('articulations', {}).get('scopes'):
+            for current in rows(current_ds, state, day):
+                participants = current.get('participants', [])
+                if participants:
+                    for part in participants:
+                        demands.pop(f"{current['h']}|{part['c']}", None)
+                elif current.get('parent', current['c']) not in articulated:
+                    continue
+                key = f"{current['h']}|{current['c']}"
+                demand = dict(h=current['h'], c=current['c'], ids=list(current['ids']), site=current['sede'])
+                if current.get('label'):
+                    demand['label'] = current['label']
+                demands[key] = demand
         assignments = state['asg'].get(day, {})
         used = set()
         issues = []
@@ -201,7 +217,7 @@ def report(facts, campus='total', period='all', start=None, end=None, today=None
             observations[weekday, h].append(dict(date=d, **counts))
         for r in rows:
             group = next((s.get('group') for s in slots if s['h'] == r['h'] and s.get('group') and student_groups.row_class(s['group']) == r['c']), None)
-            classes[student_groups.label(group) if group else r['c']] += 1
+            classes[student_groups.label(group) if group else r.get('label', r['c'])] += 1
             if r['outcome'] == 'covered':
                 types[r['assignment']['t']] += 1
                 exceptional += bool(r['assignment'].get('exceptional'))

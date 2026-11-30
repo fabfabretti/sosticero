@@ -9,7 +9,7 @@ function load(file, require, confirm = () => true) {
   const exports = {};
   runInNewContext(ts.transpileModule(readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText, { exports, require: id => id === './Loading' ? requireLoading : id === './useQuietRefresh' ? {useQuietRefresh:(load,apply)=>({ready:true,loading:false,loadError:"",enter:async()=>apply(await load()),refresh:async()=>{const v=await load();apply(v);return v;},invalidate(){}})} : require(id), URLSearchParams, setTimeout, clearTimeout, requestAnimationFrame: fn => { fn(); return 1; }, cancelAnimationFrame() {}, window: { confirm, scrollBy: options => scrollsForTest.push(options) }, document: { elementFromPoint: () => null } });
+  }).outputText, { exports, require: id => id === './ArticulationEditor' ? {ArticulationEditor: 'articulation-editor'} : id === './Loading' ? requireLoading : id === './useQuietRefresh' ? {useQuietRefresh:(load,apply)=>({ready:true,loading:false,loadError:"",enter:async()=>apply(await load()),refresh:async()=>{const v=await load();apply(v);return v;},invalidate(){}})} : require(id), URLSearchParams, setTimeout, clearTimeout, requestAnimationFrame: fn => { fn(); return 1; }, cancelAnimationFrame() {}, window: { confirm, scrollBy: options => scrollsForTest.push(options) }, document: { elementFromPoint: () => null } });
   return exports;
 }
 const exportsForTest = [], downloadsForTest = [];

@@ -1,10 +1,11 @@
 """Scheduling rules: plain Python values, no HTTP or database dependencies."""
 from collections import Counter
+from hashlib import sha256
 from enum import IntEnum
 from datetime import date
 import re
 from .hour_types import canonical, activity_codes
-from . import recovery, student_groups
+from . import recovery, student_groups, articulations
 
 HOURS = list(range(1, 8))
 DAYS = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom']
@@ -117,8 +118,17 @@ def lesson(ds, teacher, day, hour):
 
 def class_out(state, day, cls, hour, exclude=''):
     return hour in state['cf'].get(day, {}).get(cls, []) or any(
-        k != exclude and a['c'] == cls and int(k.split('|')[1]) == hour and a['v'] in ('ENTRA', 'ESCE')
+        k != exclude and (a['c'] == cls or cls in a.get('groups', [])) and int(k.split('|')[1]) == hour and a['v'] in ('ENTRA', 'ESCE')
         for k, a in state['asg'].get(day, {}).items())
+
+
+def lesson_out(ds, state, day, teacher, hour, value, exclude=''):
+    if not value or not value['classes']:
+        return False
+    slot = f'{teacher}|{DAYS[date.fromisoformat(day).weekday()]}|{hour}'
+    return all(articulations.coverage(ds, state, day, hour, slot, c, exclude) == set()
+               if ds.get('articulations', {}).get('groups') else class_out(state, day, c, hour, exclude)
+               for c in value['classes'])
 
 
 def absences(state, day, ds=None):
@@ -141,24 +151,100 @@ def class_commitment(l):
 
 
 def rows(ds, state, day):
-    groups = {}
+    groups, target_meta = {}, {}
     absent = absences(state, day, ds)
     for i, hours in absent.items():
         for h in hours:
             l = lesson(ds, i, day, h)
             for c in l['classes'] if l else []:
-                if class_commitment(l) and any(other != i and not (t.get('retired') or t.get('unavailable')) and h not in absent.get(other, []) and c in (lesson(ds, other, day, h) or {}).get('classes', []) for other, t in ds['teachers'].items()):
+                group_info = [g for g in ds.get('articulations', {}).get('groups', []) if g['class'] == c]
+                if class_commitment(l) and not group_info and any(other != i and not (t.get('retired') or t.get('unavailable')) and h not in absent.get(other, []) and c in (lesson(ds, other, day, h) or {}).get('classes', []) for other, t in ds['teachers'].items()):
                     continue
                 k = f'{i}|{h}|{c}'
-                if not class_out(state, day, c, h, k):
-                    groups.setdefault((h, c), []).append((i, l))
+                if not group_info:
+                    if not class_out(state, day, c, h, k):
+                        groups.setdefault((h, c), []).append((i, l))
+                    continue
+                slot = f'{i}|{DAYS[date.fromisoformat(day).weekday()]}|{h}'
+                scope = articulations.lesson_scope(ds, slot, c)
+                present = articulations.coverage(ds, state, day, h, slot, c, k)
+                if present is None:
+                    targets = [f'Articolazione-ignota:{i}:{c}']
+                elif not present:
+                    targets = []
+                elif scope == {g['id'] for g in group_info} and present == scope:
+                    targets = [c]
+                elif len(present) == 1:
+                    targets = list(present)
+                else:
+                    target = 'Articolazioni:' + sha256('\0'.join(sorted(present)).encode()).hexdigest()[:24]
+                    target_meta[target] = (c, sorted(present))
+                    targets = [target]
+                for target in targets:
+                    required = (set(target_meta[target][1]) if target in target_meta else
+                                {g['id'] for g in group_info} if target == c else
+                                {target} if not target.startswith('Articolazione-ignota:') else None)
+                    if class_commitment(l) and required is not None and any(
+                        other != i and not (t.get('retired') or t.get('unavailable')) and h not in absent.get(other, [])
+                        and c in (lesson(ds, other, day, h) or {}).get('classes', [])
+                        and (other_scope := articulations.lesson_scope(ds, f'{other}|{DAYS[date.fromisoformat(day).weekday()]}|{h}', c)) is not None
+                        and required <= other_scope for other, t in ds['teachers'].items()
+                    ):
+                        continue
+                    groups.setdefault((h, target), []).append((i, l))
     result = []
     for (h, c), members in groups.items():
         # One class and period is one room: co-absent teachers share one row.
         members.sort(key=lambda m: (ds['teachers'][m[0]]['name'].casefold(), m[0]))
         canon = min(members, key=lambda m: m[0])
-        result.append(dict(id=canon[0], ids=[m[0] for m in members], h=h, c=c,
-                           k=f'{canon[0]}|{h}|{c}', aula=canon[1]['room'], sede=canon[1]['site']))
+        row = dict(id=canon[0], ids=[m[0] for m in members], h=h, c=c,
+                   k=f'{canon[0]}|{h}|{c}', aula=canon[1]['room'], sede=canon[1]['site'])
+        group = next((g for g in ds.get('articulations', {}).get('groups', []) if g['id'] == c), None)
+        if group:
+            row.update(parent=group['class'], groups=[group['id']], label=f"{group['class']} [{group['name']}]")
+        elif any(g['class'] == c for g in ds.get('articulations', {}).get('groups', [])):
+            row.update(parent=c, groups=sorted(g['id'] for g in ds['articulations']['groups'] if g['class'] == c))
+        elif c in target_meta:
+            parent, ids = target_meta[c]
+            names = [g['name'] for g in ds['articulations']['groups'] if g['id'] in ids]
+            row.update(parent=parent, groups=ids, label=parent + ' [' + ', '.join(sorted(names)) + ']')
+        elif c.startswith('Articolazione-ignota:'):
+            row.update(parent=c.split(':', 2)[2], label=c.split(':', 2)[2] + ' [articolazione da verificare]', unresolved=True)
+        result.append(row)
+    # A teacher's shared lesson is one commitment even when its participants
+    # come from several classes. Merge rows linked by an absent teacher.
+    weekday = DAYS[date.fromisoformat(day).weekday()]
+    active_scopes = ds.get('articulations', {})
+    shared_slots = {s['slot'] for s in active_scopes.get('scopes', []) + active_scopes.get('conflicts', [])
+                    if s['class'] not in s['basis']['classes']}
+    pending, result = result, []
+    while pending:
+        members = [pending.pop(0)]
+        changed = True
+        while changed:
+            changed = False
+            teachers = {i for member in members for i in member['ids']}
+            for other in pending[:]:
+                shared = teachers.intersection(other['ids'])
+                if other['h'] == members[0]['h'] and any(f"{i}|{weekday}|{other['h']}" in shared_slots for i in shared):
+                    members.append(other)
+                    pending.remove(other)
+                    changed = True
+        if len(members) == 1:
+            result.append(members[0])
+            continue
+        identifiers = sorted({m['c'] for m in members})
+        target = 'Lezione:' + sha256('\0'.join(identifiers).encode()).hexdigest()[:24]
+        teachers = sorted({i for member in members for i in member['ids']})
+        row = dict(members[0], id=teachers[0], ids=teachers, c=target,
+                   k=f"{teachers[0]}|{members[0]['h']}|{target}",
+                   label=' + '.join(sorted(m.get('label', m['c']) for m in members)),
+                   participants=members)
+        for key in ('parent', 'groups', 'unresolved'):
+            row.pop(key, None)
+        if any(member.get('unresolved') for member in members):
+            row['unresolved'] = True
+        result.append(row)
     for group in student_groups.reviews(ds, state, day, absent):
         c = student_groups.row_class(group)
         result.append(dict(id=group['teacher'], ids=[group['teacher']], h=group['hour'], c=c,
@@ -173,7 +259,7 @@ def rank_candidate(candidate, row):
         return CandidateTier.UNCOVERED
     if candidate.get('exceptional'):
         return CandidateTier.EXCEPTIONAL
-    if ty in ('C', 'CP', 'CA'):
+    if ty in ('C', 'CP', 'CA', 'CG'):
         return CandidateTier.COMPRESENZA
     if ty == 'SPECIAL':
         return CandidateTier.ENTRY_EXIT
@@ -204,6 +290,11 @@ def candidate_order(candidate):
 
 def eligibility(ds, state, day, row, teacher, policies=None):
     from .receptions import at
+    if row.get('participants') and not any(part.get('unresolved') for part in row['participants']):
+        for part in row['participants']:
+            candidate = eligibility(ds, state, day, dict(part, k=row['k'], ids=row['ids']), teacher, policies)
+            if candidate and candidate['ty'] == 'CG':
+                return candidate
     i, h = teacher['id'], row['h']
     reception = at(ds, i, day, h)
     if i in row['ids'] or (teacher.get('retired') or teacher.get('unavailable')):
@@ -215,9 +306,14 @@ def eligibility(ds, state, day, row, teacher, policies=None):
     manual = h in state['dis'].get(day, {}).get(i, [])
     ty = ''
     keys = []
-    released = l and l['classes'] and all(class_out(state, day, c, h, row['k']) for c in l['classes'])
+    released = lesson_out(ds, state, day, i, h, l, row['k'])
     disabled = bool(l and l.get('disabled'))
-    same_class_activity = class_commitment(l) and row['c'] in l['classes'] and l['site'] and l['site'] == row['sede'] and same_room
+    parent = row.get('parent') if not row.get('unresolved') else None
+    candidate_scope = (articulations.lesson_scope(ds, f"{i}|{DAYS[date.fromisoformat(day).weekday()]}|{h}", parent)
+                       if parent and l and parent in l['classes'] else None)
+    same_site = bool(l and l.get('site') and l['site'] == row['sede'])
+    row_scope = set(row.get('groups', [row['c']]))
+    same_class_activity = bool(class_commitment(l) and l['site'] and l['site'] == row['sede'] and same_room and ((not row.get('parent') and row['c'] in l['classes']) or (candidate_scope is not None and row_scope <= candidate_scope)))
     if (manual or released) and not disabled:
         ty, keys = 'D', ['derived:available']
     elif same_class_activity:
@@ -226,7 +322,9 @@ def eligibility(ds, state, day, row, teacher, policies=None):
     elif l and activity_codes(l):
         ty = min(activity_codes(l), key=lambda code: (code not in ('DIS', 'UTC', 'UTS'), code))
         keys = ['code:' + code for code in activity_codes(l)]
-    elif l and row['c'] in l['classes'] and l['site'] and l['site'] == row['sede'] and same_room:
+    elif candidate_scope is not None and candidate_scope.isdisjoint(row_scope) and candidate_scope and same_site:
+        ty, keys = 'CG', ['derived:articulation']
+    elif l and (((not row.get('parent')) and row['c'] in l['classes']) or (candidate_scope is not None and row_scope <= candidate_scope)) and same_site and same_room:
         ty, keys = 'C', ['derived:co-support' if teacher['role'] == 'sostegno' else 'derived:itp']
     elif l and l['classes'] and teacher['role'] == 'sostegno':
         ty, keys = 'TC', ['derived:support']
@@ -258,6 +356,9 @@ def eligibility(ds, state, day, row, teacher, policies=None):
     if not why and any(k != row['k'] and int(k.split('|')[1]) == h and a['v'] == i for k, a in state['asg'].get(day, {}).items()):
         why = 'Già assegnato in questa ora'
     label = ' / '.join(p['label'] for p in policy) or LABELS.get(ty, ty)
+    if ty == 'CG':
+        names = [g['name'] for g in ds.get('articulations', {}).get('groups', []) if g['id'] in candidate_scope]
+        label = 'Compresenza articolazione · ' + parent + ' [' + ', '.join(sorted(names)) + ']'
     if ty in ('CP', 'CA'):
         label = LABELS[ty]
     elif same_class_activity:
@@ -282,7 +383,7 @@ def rp_context(ds, state, day, row, teacher, details=False):
         l = lesson(ds, teacher, day, period)
         if not l or period in absent:
             continue
-        if l['classes'] and all(class_out(state, day, c, period, row['k']) for c in l['classes']):
+        if lesson_out(ds, state, day, teacher, period, l, row['k']):
             continue
         commitments[period] = l['site']
         if (l['classes'] and not activity_codes(l)) or set(activity_codes(l)).intersection(('PE', 'POT', 'ALF', 'RIT', 'UTS', 'UTC')):
@@ -390,7 +491,7 @@ def candidates(ds, state, day, row, policies=None, selected=None):
         cls = sorted(weekly.get(t['id'], set()))
         cdc = t.get('classe_concorso', '')
         result.append(dict(c, role=t['role'], cdc=cdc, cdcName=CDC_NAMES.get(cdc, cdc),
-                           clsWeek=cls, inClass=row['c'] in cls, sameCdc=bool(cdc and cdc == target_cdc)))
+                           clsWeek=cls, inClass=row.get('parent', row['c']) in cls, sameCdc=bool(cdc and cdc == target_cdc)))
     from . import paid
     for t in ds['teachers'].values():
         if selected is not None and t['id'] != selected:
@@ -400,12 +501,30 @@ def candidates(ds, state, day, row, policies=None, selected=None):
             cdc = t.get('classe_concorso', '')
             cls = sorted(weekly.get(t['id'], set()))
             result.append(dict(c, role=t['role'], cdc=cdc, cdcName=CDC_NAMES.get(cdc, cdc),
-                               clsWeek=cls, inClass=row['c'] in cls, sameCdc=bool(cdc and cdc == target_cdc)))
+                               clsWeek=cls, inClass=row.get('parent', row['c']) in cls, sameCdc=bool(cdc and cdc == target_cdc)))
     if selected in (None, 'DIR'):
         result.append(dict(id='DIR', name='Dirigente', ty='DIR', loc='centrale', why='', tag='Opzione manuale, da verificare'))
     if selected in (None, 'UNCOVERED'):
         result.append(dict(id='UNCOVERED', name='Scoperta', ty='UNCOVERED', loc=None, why='', tag='Emergenza: nessun supplente trovato'))
-    effective = [h for h in HOURS if any(row['c'] in (lesson(ds, i, day, h) or {}).get('classes', []) for i in ds['teachers']) and not class_out(state, day, row['c'], h, row['k'])] if selected in (None, 'ENTRA', 'ESCE') else []
+    if selected in (None, 'ENTRA', 'ESCE') and row.get('participants'):
+        for cid in ('ENTRA', 'ESCE'):
+            if selected not in (None, cid):
+                continue
+            children = [next((c for c in candidates(ds, state, day, dict(part, k=row['k']), policies, selected=cid) if c['id'] == cid), None)
+                        for part in row['participants']]
+            if all(children):
+                result.append(dict(children[0], enable=all(c['enable'] for c in children),
+                                   info='Disponibile solo quando tutte le classi possono entrare o uscire.'))
+        effective = []
+    elif selected in (None, 'ENTRA', 'ESCE') and row.get('parent') and row.get('groups'):
+        parent, wanted = row['parent'], set(row['groups'])
+        weekday = DAYS[date.fromisoformat(day).weekday()]
+        effective = [h for h in HOURS if any(
+            parent in (lesson(ds, i, day, h) or {}).get('classes', []) and bool(
+                (articulations.coverage(ds, state, day, h, f'{i}|{weekday}|{h}', parent, row['k']) or set()) & wanted)
+            for i in ds['teachers'])]
+    else:
+        effective = [h for h in HOURS if any(row['c'] in (lesson(ds, i, day, h) or {}).get('classes', []) for i in ds['teachers']) and not class_out(state, day, row['c'], h, row['k'])] if selected in (None, 'ENTRA', 'ESCE') else []
     if effective:
         info = f'La classe entra alle {effective[0]} ed esce alle {effective[-1]}'
         for cid, title, boundary in [('ENTRA', 'Entra dopo', effective[0]), ('ESCE', 'Esce prima', effective[-1])]:
@@ -425,7 +544,7 @@ def manual_candidates(ds, state, day, row):
     for i, teacher in ds['teachers'].items():
         warnings = []
         l = lesson(ds, i, day, row['h'])
-        if l and (not l['classes'] or not all(class_out(state, day, c, row['h'], row['k']) for c in l['classes'])):
+        if l and not lesson_out(ds, state, day, i, row['h'], l, row['k']):
             warnings.append('Ora occupata: ' + (', '.join(l['classes']) or 'attività in orario'))
         if student_groups.at(ds, i, day, row['h']):
             warnings.append('Ora occupata: gruppo di alunni')
@@ -491,6 +610,11 @@ def validate_assignment(ds, state, day, key, value, policies=None, exceptional=F
     if value == 'ESCE' and not c.get('enable'):
         raise ValueError('Esce prima disponibile solo all’ultima ora effettiva della classe.')
     result = dict(v=value, t=c['ty'], c=row['c'])
+    if value in ('ENTRA', 'ESCE'):
+        if row.get('participants'):
+            result['groups'] = sorted({g for part in row['participants'] for g in part.get('groups', [part['c']])})
+        elif row.get('groups'):
+            result['groups'] = row['groups']
     if c['ty'] == 'RP':
         result['permitId'] = c['permitId']
     if c.get('exceptional'):
@@ -516,13 +640,17 @@ def auto_availability(ds, state, day):
             l = lesson(ds, i, day, h)
             if student_groups.at(ds, i, day, h) or not l or l.get('disabled') or not l['classes'] or h in absences(state, day, ds).get(i, []):
                 continue
-            reasons = []
-            for c in l['classes']:
-                if class_out(state, day, c, h):
-                    reasons.append(out_reason(state, day, c, h))
-                else:
-                    break
-            else:
+            if lesson_out(ds, state, day, i, h, l):
+                reasons = []
+                for c in l['classes']:
+                    if class_out(state, day, c, h):
+                        reasons.append(out_reason(state, day, c, h))
+                        continue
+                    slot = f'{i}|{DAYS[date.fromisoformat(day).weekday()]}|{h}'
+                    scope = articulations.lesson_scope(ds, slot, c) or set()
+                    for group in ds.get('articulations', {}).get('groups', []):
+                        if group['id'] in scope and class_out(state, day, group['id'], h):
+                            reasons.append(out_reason(state, day, group['id'], h).replace(group['id'], f"{c} [{group['name']}]", 1))
                 hours[h] = reasons
         if hours:
             result[i] = hours

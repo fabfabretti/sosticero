@@ -27,9 +27,11 @@ export function projectExport(data: Data, day: string, choice: CampusChoice,
   const teacherSite = (id: string, hs: number[]) => knownCampus(lessons
     .filter(([key]) => key.split('|')[0] === id && hs.includes(Number(key.split('|')[2])))
     .map(([, lesson]) => lesson.site));
+  const classGroup = (cls: string) => data.dataset.articulations?.groups.find(g => g.id === cls);
   const classSite = (cls: string, hs: number[]) => knownCampus(lessons
-    .filter(([key, lesson]) => lesson.classes.includes(cls) && hs.includes(Number(key.split('|')[2])))
+    .filter(([key, lesson]) => lesson.classes.includes(classGroup(cls)?.class || cls) && hs.includes(Number(key.split('|')[2])))
     .map(([, lesson]) => lesson.site));
+  const className = (cls: string) => { const g = classGroup(cls); return g ? `${g.class} [${g.name}]` : cls; };
   const sort = (items: PrintName[]) => items.sort((a, b) => a.text.localeCompare(b.text, 'it'));
   const manual = data.state.dis[day] || {};
   const auto = data.autoDis?.[day] || {};
@@ -42,7 +44,7 @@ export function projectExport(data: Data, day: string, choice: CampusChoice,
     const label = (text: string, site: Campus | undefined): PrintName => ({ text: text + (!site ? ' (sede non indicata)' : '') });
     const classes = sort(Object.entries(data.state.cf[day] || {}).flatMap(([cls, hs]) => {
       const site = classSite(cls, hs);
-      return hs.length && included(site) ? [label(cls, site)] : [];
+      return hs.length && included(site) ? [label(className(cls), site)] : [];
     }));
     const companions = sort(Object.keys(data.dataset.teachers).flatMap(id => {
       const hs = [...new Set([
@@ -60,9 +62,9 @@ export function projectExport(data: Data, day: string, choice: CampusChoice,
     }))]));
     const rows = data.rows.filter(r => r.sede === campus).map(r => {
       const a = assignments[r.k];
-      return { period: r.h, absent: r.ids.map(name).join(' / '), classe: r.c,
+      return { period: r.h, absent: r.ids.map(name).join(' / '), classe: r.label || r.c,
         room: [r.aula, campusLabel(campus)].filter(Boolean).join(' / '),
-        substitute: a ? specialLabel(r.k) || name(a.v) : '', type: a && a.t !== 'SPECIAL' ? (a.t === 'PAID' ? 'A pagamento' : a.t === 'CP' ? 'Compresenza - POT' : a.t === 'CA' ? 'Compresenza - ALF' : a.t) : '' };
+        substitute: a ? specialLabel(r.k) || name(a.v) : '', type: a && a.t !== 'SPECIAL' ? (a.t === 'PAID' ? 'A pagamento' : a.t === 'CP' ? 'Compresenza - POT' : a.t === 'CA' ? 'Compresenza - ALF' : a.t === 'CG' ? 'Compresenza articolazione' : a.t) : '' };
     }).sort((a, b) => a.period - b.period || a.classe.localeCompare(b.classe, 'it'));
     return { campus, rows, classes, companions, available };
   });

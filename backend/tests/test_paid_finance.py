@@ -92,7 +92,7 @@ class FinanceTest(unittest.TestCase):
         response=self.client.post('/api/teacher-qualification',json=dict(person='rp',qualification='laureato',expected=self.client.get('/api/paid-finance').json()['expected']))
         self.assertEqual(response.json()['priced'],1)
         config=self.client.get('/api/paid-finance').json()['config']
-        archive=self.archive();self.assertEqual(archive['schema'],14)
+        archive=self.archive();self.assertEqual(archive['schema'],15)
         self.client.post('/api/import',json=archive).raise_for_status()
         self.assertEqual(self.archive()['paidFinance'],config)
         self.assertEqual(self.report()['all']['cost'],3111)

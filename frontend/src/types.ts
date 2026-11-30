@@ -59,6 +59,7 @@ export type Data = {
     teachers: Record<string, Teacher>;
     lessons: Record<string, { classes: string[]; site?: string | null; room?: string | null }>;
     classes: string[];
+    articulations?: { groups: { id: string; class: string; name: string }[] };
     warnings: unknown[];
   };
   state: {

@@ -21,9 +21,9 @@ from fastapi import HTTPException
 
 HASHER = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
 COOKIE = 'sosticero_session'
-ADMIN_WRITES = {'hour-types', 'receptions', 'receptions/preview', 'timetable', 'timetable/preview', 'import', 'import/preview', 'backups', 'backups/restore', 'inbox/connection', 'inbox/credentials', 'inbox/test', 'publication/schedule'}
+ADMIN_WRITES = {'articulations', 'articulations/preview', 'hour-types', 'receptions', 'receptions/preview', 'timetable', 'timetable/preview', 'import', 'import/preview', 'backups', 'backups/restore', 'inbox/connection', 'inbox/credentials', 'inbox/test', 'publication/schedule'}
 SHARED_WRITES = {'student-groups', 'paid-availability', 'entries', 'assignments', 'permessi', 'manual-permits', 'orari/preview', 'orari/override'}
-READS = {'student-groups', 'publication', 'publication/schedule', 'paid-availability', 'hour-types', 'stats', 'stats/availability', 'orari', 'receptions', 'permessi', 'candidates', 'availability', 'export', 'backups', 'inbox', 'inbox/connection', 'inbox/summary'}
+READS = {'articulations', 'student-groups', 'publication', 'publication/schedule', 'paid-availability', 'hour-types', 'stats', 'stats/availability', 'orari', 'receptions', 'permessi', 'candidates', 'availability', 'export', 'backups', 'inbox', 'inbox/connection', 'inbox/summary'}
 PUBLICATIONS = {'timetable', 'receptions', 'import', 'backups/restore'}
 
 CAMPUSES = ('centrale', 'succursale')

@@ -105,3 +105,13 @@ test('support effective placement and independent overlaps are exported without 
   assert.match(row.cells[1][2], /Ricevimento \[sovrapposizione\]/);
   assert.doesNotMatch(row.cells[1][2], /POT/);
 });
+
+test('shared whole-class participation is labelled as a class', () => {
+  const ds = {teachers: {a: {name:'Mazzetto'}}, lessons: {'a|lun|3': {classes:['4BE','4CE'], room:'A8C', site:'centrale'}},
+    articulations: {groups:[{id:'fr',class:'4BE',name:'francese'}], scopes:[
+      {class:'4BE',slot:'a|lun|3',groups:['fr']}, {class:'4CE',slot:'a|lun|3',groups:[]}], conflicts:[]}};
+  const text = projectTimetableExport(ds)[0].cells[0][2];
+  assert.match(text, /4BE \[francese\]/);
+  assert.match(text, /4CE/);
+  assert.doesNotMatch(text, /4CE \[\]/);
+});

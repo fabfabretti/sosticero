@@ -3,7 +3,7 @@ import re
 import secrets
 
 DERIVED = {'lesson': 'Lezione', 'itp': 'Compresenza ITP', 'support': 'Rottura compresenza',
-           'co-support': 'Compresenza sostegno', 'available': 'A disposizione'}
+           'co-support': 'Compresenza sostegno', 'articulation': 'Compresenza articolazione', 'available': 'A disposizione'}
 PALETTE = ('blue', 'green', 'purple', 'amber', 'rose', 'teal')
 
 
@@ -26,7 +26,7 @@ def merge_types(ds, existing):
         if key not in result:
             known = key in ('code:POT', 'code:UTC', 'code:UTS', 'code:DIS', 'derived:available')
             school = False if key == 'code:GM' else True if known or key.startswith('derived:') else None
-            result[key] = dict(label=label, available=known, visible=known or key in ('derived:itp', 'derived:support', 'derived:co-support'), school=school, color=secrets.choice(PALETTE))
+            result[key] = dict(label=label, available=known, visible=known or key in ('derived:itp', 'derived:support', 'derived:co-support', 'derived:articulation'), school=school, color=secrets.choice(PALETTE))
     return result
 
 

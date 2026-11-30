@@ -700,6 +700,7 @@ function Supplenze() {
   };
   const name = (id: string) =>
     data?.dataset.teachers[id]?.name ||
+    (() => { const g = data?.dataset.articulations?.groups.find(g => g.id === id); return g ? `${g.class} [${g.name}]` : undefined; })() ||
     { DIR: "Dirigente", ENTRA: "Entra dopo", ESCE: "Esce prima", UNCOVERED: "Scoperta" }[id] ||
     id;
   const shownDay = ready ? day : loadedDay || day;
@@ -715,9 +716,10 @@ function Supplenze() {
             )
             .map((t) => ({ id: t.id, label: t.name, group: kind })),
           ...(kind === "abs"
-            ? data.dataset.classes
-                .filter((c) => norm(c).includes(norm(query)))
-                .map((c) => ({ id: c, label: c, group: "cf" as const }))
+            ? [...data.dataset.classes.map(c => ({ id: c, label: c })),
+                ...(data.dataset.articulations?.groups || []).map(g => ({ id: g.id, label: `${g.class} [${g.name}]` }))]
+                .filter((c) => norm(c.label).includes(norm(query)))
+                .map((c) => ({ ...c, group: "cf" as const }))
             : []),
         ]
           .sort(
@@ -789,7 +791,7 @@ function Supplenze() {
               })
             }
           >
-            {g === "cf" ? "Classe " + id : name(id)}
+            {g === "cf" ? "Classe " + name(id) : name(id)}
           </button>
           {g === "cf" && <RecordInfo text={[data?.state.classAbsenceKinds?.[day]?.[id] ? ({ trip: "In gita", strike: "In sciopero", assembly: "In assemblea", planned: "Programmata", last_minute: "Last minute" } as Record<string, string>)[data.state.classAbsenceKinds[day][id]!] : "", manualNote].filter(Boolean).join("\n\n")} links={[{ label: "Apri allegato classe", id: data?.state.classAbsenceAttachments?.[day]?.[id] }]} />}
           {g === "abs" && (
@@ -1203,7 +1205,7 @@ function Supplenze() {
                             {assigned[r.k]
                               ? entryExitCellLabel(r.k, assigned) || name(assigned[r.k].v)
                               : "Scegli il supplente"}
-                            <small>{assigned[r.k]?.v === "UNCOVERED" ? "Nessun supplente trovato" : (assigned[r.k]?.t === "SPECIAL" ? "" : (assigned[r.k]?.t === "PAID" ? "A pagamento" : assigned[r.k]?.t === "MANUAL" ? "Manuale" : assigned[r.k]?.t === "CP" ? "Compresenza - POT" : assigned[r.k]?.t === "CA" ? "Compresenza - ALF" : assigned[r.k]?.t))}</small>
+                            <small>{assigned[r.k]?.v === "UNCOVERED" ? "Nessun supplente trovato" : (assigned[r.k]?.t === "SPECIAL" ? "" : (assigned[r.k]?.t === "PAID" ? "A pagamento" : assigned[r.k]?.t === "MANUAL" ? "Manuale" : assigned[r.k]?.t === "CP" ? "Compresenza - POT" : assigned[r.k]?.t === "CA" ? "Compresenza - ALF" : assigned[r.k]?.t === "CG" ? "Compresenza articolazione" : assigned[r.k]?.t))}</small>
                           </button>
                           {!!data?.state.substitutionRefusals?.[day]?.[r.k]?.length && <small className="refusal-note">Ha già rifiutato: {data.state.substitutionRefusals[day][r.k].map(refusal => data.dataset.teachers[refusal.teacher]?.name || refusal.name).join(", ")}</small>}
                           {assigned[r.k]?.note && <p className="sub">{assigned[r.k].note}</p>}

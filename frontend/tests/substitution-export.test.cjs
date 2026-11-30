@@ -169,3 +169,17 @@ test('ALF compresence retains its distinct label in PDF projection and statistic
   assert.equal(project(data, 'centrale').sheets[0].rows[0].type, 'Compresenza - ALF');
   assert.equal(load('src/stats-report.ts').typeNames.CA, 'Compresenza - ALF');
 });
+
+
+test('articulation labels are preserved in absence lists and substitution sheets', () => {
+  const data = fixture();
+  data.dataset.articulations = { groups: [{ id: 'group-fr', class: '2A', name: 'francese' }] };
+  data.state.cf[day] = { 'group-fr': [2] };
+  data.rows[0].label = '1CE [tedesco]';
+  data.state.asg[day][data.rows[0].k].t = 'CG';
+  const sheet = project(data, 'centrale').sheets[0];
+  assert.equal(sheet.classes[0].text, '2A [francese]');
+  assert.equal(sheet.rows[0].classe, '1CE [tedesco]');
+  assert.equal(sheet.rows[0].type, 'Compresenza articolazione');
+  assert.equal(load('src/stats-report.ts').typeNames.CG, 'Compresenza articolazione');
+});

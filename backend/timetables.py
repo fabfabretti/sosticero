@@ -6,7 +6,7 @@ from bisect import bisect_right
 import json
 
 from .domain import normalize_dataset, lesson, rows, validate_assignment, HOURS, SITES
-from . import statistics, overrides, receptions, appointments, student_groups
+from . import statistics, overrides, receptions, appointments, student_groups, articulations
 
 
 def digest(value):
@@ -45,6 +45,15 @@ def dataset(history, day):
     selected = staffing_baseline(history, day)
     selected = overrides.apply(history.get('_overrides', overrides.empty()), version(history, day), selected, day, person=True)
     selected['studentGroups'] = student_groups.on_day(history.get('_studentGroups', student_groups.empty()), day)
+    document = history.get('_articulations')
+    if document and (document['groups'] or document['scopes']):
+        selected['articulations'] = articulations.resolve(document, selected, day, history.get('_overrides'), history.get('_appointments', {}).get('sources', {}))
+        for scope in selected['articulations']['scopes'] + selected['articulations']['conflicts']:
+            slot, parent = scope['slot'], scope['class']
+            lesson = selected['lessons'].get(slot)
+            if lesson and parent not in lesson['classes'] and set(lesson['classes']) & set(scope['basis']['classes']):
+                selected['lessons'] = dict(selected['lessons'])
+                selected['lessons'][slot] = dict(lesson, classes=[*lesson['classes'], parent])
     return selected
 
 
@@ -54,7 +63,9 @@ def dates(state, facts):
 
 def resolver(history):
     """Reuse immutable effective timetables within one operation."""
-    boundaries = sorted(set(appointments.boundaries(history)) | student_groups.boundaries(history.get('_studentGroups', student_groups.empty())) | {
+    document = history.get('_articulations', articulations.empty())
+    group_boundaries = {r['start'] for r in document['groups'] + document['scopes']} | {(date.fromisoformat(r['end']) + timedelta(days=1)).isoformat() for r in document['groups'] + document['scopes'] if r['end'] and r['end'] != '9999-12-31'}
+    boundaries = sorted(set(appointments.boundaries(history)) | student_groups.boundaries(history.get('_studentGroups', student_groups.empty())) | group_boundaries | {
         v['effective'] for v in history.get('_receptions', receptions.empty())['versions']})
     cached = {}
     def resolve(day):
@@ -112,7 +123,7 @@ def reference_issues(history, state, day):
     messages = []
     for group in ('abs', 'permessi', 'dis', 'cf'):
         for identifier in state[group].get(day, {}):
-            if identifier not in (active['classes'] if group == 'cf' else active['teachers']) or group != 'cf' and active['teachers'].get(identifier, {}).get('retired'):
+            if identifier not in (set(active['classes']) | {g['id'] for g in active.get('articulations', {}).get('groups', [])} if group == 'cf' else active['teachers']) or group != 'cf' and active['teachers'].get(identifier, {}).get('retired'):
                 messages.append(dict(group=group, id=identifier, message='Classe o docente non presente nella versione di orario attiva. Registrazione conservata.'))
     return messages
 
@@ -269,5 +280,5 @@ def validate_evidence_facts(facts, ds):
         if set(slot) != {'teacher', 'h', 'classes', 'site', 'provenance', 'manual', 'permit'} or not isinstance(slot['classes'], list) or any(not isinstance(c, str) or not c or '|' in c for c in slot['classes']) or slot['provenance'] not in ('recorded', 'reconstructed') or any(type(slot[f]) is not bool for f in ('manual', 'permit')):
             raise ValueError('Contesto storico non valido.')
     for key, row in candidate['demand'].items():
-        if set(row) != {'h', 'c', 'ids', 'site', 'key', 'outcome', 'assignment', 'eligible', 'valid'} or type(row['h']) is not int or row['h'] not in HOURS or not isinstance(row['c'], str) or key != f"{row['h']}|{row['c']}" or row['site'] not in (*SITES, None) or row['outcome'] not in statistics.OUTCOMES or type(row['eligible']) is not bool or type(row['valid']) is not bool or not isinstance(row['ids'], list) or not row['ids'] or any(i not in ds['teachers'] for i in row['ids']) or row['key'] != f"{min(row['ids'])}|{row['h']}|{row['c']}":
+        if set(row) - {'label'} != {'h', 'c', 'ids', 'site', 'key', 'outcome', 'assignment', 'eligible', 'valid'} or ('label' in row and not isinstance(row['label'], str)) or type(row['h']) is not int or row['h'] not in HOURS or not isinstance(row['c'], str) or key != f"{row['h']}|{row['c']}" or row['site'] not in (*SITES, None) or row['outcome'] not in statistics.OUTCOMES or type(row['eligible']) is not bool or type(row['valid']) is not bool or not isinstance(row['ids'], list) or not row['ids'] or any(i not in ds['teachers'] for i in row['ids']) or row['key'] != f"{min(row['ids'])}|{row['h']}|{row['c']}":
             raise ValueError('Domanda storica non valida.')

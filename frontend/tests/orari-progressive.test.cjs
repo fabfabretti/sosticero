@@ -34,6 +34,7 @@ function screen() {
       if(id==='react')return react;
       if(id==='react/jsx-runtime')return {jsx,jsxs:jsx};
       if(id==='./timetables')return {...timetables,buildTeacherTimetables:ds=>timetables.buildTeacherTimetables(ds).map(g=>({...g,get cells(){prepared.add(g.id);return g.cells;}}))};
+      if(id==='./ArticulationEditor')return {ArticulationEditor:'articulation-editor'};
       if(id==='./Tooltip')return {HourHelp:'tooltip'};
       if(id==='./Loading')return {Loading:'loading',LoadingRegion:'region',paintLoading:async()=>{}};
       if(id==='./timetablePdf')return {projectTimetableExport:d=>{exports.push(d);return d;},generateTimetablePdf:()=>({save(){}})};
