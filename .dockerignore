@@ -4,6 +4,7 @@ frontend/node_modules
 frontend/dist
 **/__pycache__
 data
+outputs
 references
 .agents
 .codex

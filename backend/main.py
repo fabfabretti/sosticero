@@ -253,8 +253,9 @@ def create_app(path=None, seed=None):
             store.write(db, "hourTypes", current)
             return current
 
-    def load(db, day=None):
-        history = read_history(db)
+    def load(db, day=None, *, history=None):
+        if history is None:
+            history = read_history(db)
         ds = timetables.dataset(history, day or datetime.now(ZoneInfo('Europe/Rome')).date().isoformat()) if history else store.read(db, 'dataset')
         if ds is None:
             raise ValueError('Carica prima un orario.')
@@ -286,12 +287,15 @@ def create_app(path=None, seed=None):
         attribution.migrate(state, *identities.authors())
         return state
 
-    def save_state(db, ds, state, days, revalidate=False):
-        history = read_history(db)
+    def save_state(db, ds, state, days, revalidate=False, *, history=None):
+        if history is None:
+            history = read_history(db)
         for day in state['asg']:
+            if not any('campusNotice' in assignment for assignment in state['asg'][day].values()):
+                continue
             campus_notices.reconcile(timetables.dataset(history, day) if history else ds, state, day)
         facts = store.read(db, 'statistics', statistics.empty())
-        store.write(db, 'statistics', timetables.sync(read_history(db), state, facts, days, revalidate=revalidate))
+        store.write(db, 'statistics', timetables.sync(history, state, facts, days, revalidate=revalidate))
         store.write(db, 'state', state)
         attachments.prune(db, state)
 
@@ -424,9 +428,9 @@ def create_app(path=None, seed=None):
     def get_day(day: date):
         with store.connect() as db:
             db.execute('BEGIN')
-            ds, state = load(db, day.isoformat())
-            rules = policies(db, ds)
             history = read_history(db)
+            ds, state = load(db, day.isoformat(), history=history)
+            rules = policies(db, ds)
             facts = store.read(db, 'statistics', statistics.empty())
             display = presented(db, ds)
         d = day.isoformat()
@@ -1270,14 +1274,15 @@ def create_app(path=None, seed=None):
             raise ValueError('Intervallo massimo: un anno.')
         with store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            ds, state = load(db)
+            history = read_history(db)
+            ds, state = load(db, history=history)
             days = concurrency.entry_days(e, state)
             concurrency.check(e.expected, concurrency.snapshot(state), [concurrency.key(e.group, d, e.id) for d in days])
             attachment = attachments.insert(db, e.attachment.model_dump() if e.attachment else None) if 'attachment' in e.model_fields_set else None
             attachment_group = {'abs': 'absenceAttachments', 'cf': 'classAbsenceAttachments', 'dis': 'disAttachments'}.get(e.group)
             for d in days:
-                ds, _ = load(db, d)
-                active = timetables.dataset(read_history(db), d)
+                ds = timetables.dataset(history, d)
+                active = ds
                 if e.id not in (class_ids(ds) if e.group == 'cf' else ds['teachers']):
                     raise ValueError('Docente o classe sconosciuto.')
                 if e.hours is not None and e.id not in state[e.group].get(d, {}) and e.id not in (class_ids(active) if e.group == 'cf' else active['teachers']):
@@ -1308,7 +1313,7 @@ def create_app(path=None, seed=None):
                             state['absenceKinds' if e.group == 'abs' else 'classAbsenceKinds'].setdefault(d, {})[e.id] = e.classification
                     if e.group == 'dis':
                         state['disSites'].setdefault(d, {})[e.id] = e.site or None
-            save_state(db, ds, state, days if e.group != 'dis' else [])
+            save_state(db, ds, state, days if e.group != 'dis' else [], history=history)
         return {'ok': True, 'concurrency': concurrency.snapshot(state, ds, e.day.isoformat())}
 
     @app.get('/api/availability')

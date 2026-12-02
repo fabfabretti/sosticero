@@ -1,10 +1,13 @@
 import copy
+import json
+import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from backend import campus_notices, concurrency
 from backend.domain import normalize_dataset
-from backend.storage import EMPTY
+from backend.storage import EMPTY, Store
 from backend.main import create_app
 from backend.tests.client import TestClient
 from backend.tests.auth_client import AuthenticatedClient
@@ -93,6 +96,46 @@ class NoticeAPI(unittest.TestCase):
 
     def data(self):
         return self.client.get('/api/day/' + DAY).json()
+
+    def test_save_skips_reconciliation_when_no_notice_is_stored(self):
+        with patch.object(campus_notices, 'reconcile', wraps=campus_notices.reconcile) as reconcile:
+            self.client.post('/api/entries', json=dict(day=DAY, group='dis', id='blank', hours=[3, 4], site='centrale')).raise_for_status()
+        reconcile.assert_not_called()
+
+    def test_save_still_reconciles_existing_notice(self):
+        self.toggle('communicated').raise_for_status()
+        with patch.object(campus_notices, 'reconcile', wraps=campus_notices.reconcile) as reconcile:
+            self.client.post('/api/entries', json=dict(day=DAY, group='dis', id='blank', hours=[3, 4], site='centrale')).raise_for_status()
+        self.assertTrue(reconcile.called)
+        self.assertEqual(self.data()['campusNotices'], {})
+
+    def test_unrelated_save_still_repairs_stale_notice(self):
+        self.toggle('communicated').raise_for_status()
+        with sqlite3.connect(str(Path(self.tmp.name) / 'test.sqlite')) as db:
+            state = json.loads(db.execute("SELECT value FROM documents WHERE key='state'").fetchone()[0])
+            for assignment in state['asg'][DAY].values():
+                assignment['campusNotice']['fingerprint'] = '0' * 64
+            db.execute("UPDATE documents SET value=? WHERE key='state'", (json.dumps(state),))
+        self.client.post('/api/entries', json=dict(day='2026-10-19', group='abs', id='absent', hours=[3])).raise_for_status()
+        self.assertFalse(self.data()['campusNotices']['absent|3|1A']['communicated'])
+
+    def test_save_and_refresh_read_timetable_history_once_each(self):
+        data = self.data()
+        ref = concurrency.key('dis', DAY, 'blank')
+        original_read = Store.read
+        reads = []
+
+        def count_read(store, db, name, default=None):
+            reads.append(name)
+            return original_read(store, db, name, default)
+
+        with patch.object(Store, 'read', count_read):
+            self.client.post('/api/entries', json=dict(day=DAY, group='dis', id='blank', hours=[3, 4], site='centrale', expected={ref: data['concurrency']['records'][ref]})).raise_for_status()
+        self.assertEqual(reads.count('timetables'), 1)
+        reads.clear()
+        with patch.object(Store, 'read', count_read):
+            self.data()
+        self.assertEqual(reads.count('timetables'), 1)
 
     def toggle(self, field, value=True, baseline=None):
         tokens = (baseline or self.data())['concurrency']['records']
