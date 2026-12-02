@@ -279,7 +279,7 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
       <span className="campus-succursale"><i aria-hidden="true" />S · Succursale</span>
       <span className="campus-unknown"><i aria-hidden="true" />? · Sede ignota</span>
     </div>
-    {error && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}
+    {error && !draft && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}
     <LoadingRegion pending={loading || busy} label={busy ? "Elaborazione…" : undefined} blocked={!ready || busy || exporting} error={loadError} retry={() => void quietRefresh().catch(() => {})}>
     {view === 'classes' ? <ClassTimetables dataset={data?.dataset} query={query} scope={viewDay} ready={ready && data?.day === viewDay} /> : <>
     {data && !filtered.length && <p>Nessun docente trovato.</p>}
@@ -314,6 +314,7 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
             <button className="ui-button" disabled={busy} onClick={() => { if (data) change({ reset: true, end: '', cells: week(staffing?.replaces ? data.editBaseline || data.imported : data.imported, g.id) }); }}>Ripristina</button>
             <button className="ui-button" disabled={busy} onClick={discard}>Annulla</button>
           </div>
+          {error && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}
           <p className="orari-edit-hint">Trascina per spostare o scambiare · Seleziona una cella per aggiungere o modificare un’ora</p>
           <span className="sr-only">Per spostare con la tastiera: Alt e frecce su un’ora modificabile.</span>
           {review && <details className="orari-conflicts"><summary>Modifiche sospese: orario di partenza cambiato</summary><p>Ricrea le modifiche sulla nuova base oppure salva per scartarle.</p>{current?.groups.filter(group => group.conflicts.some(c => !c.effective || c.effective <= viewDay)).map((group, i) => <p key={i}>{Object.entries(group.after).map(([slot, l]) => `${DAY_LABELS[slot.split('|')[0]]} ${slot.split('|')[1]}ª: ${l ? (l.activities || [l.special]).join('/') : 'vuota'}`).join(' · ')}</p>)}</details>}

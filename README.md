@@ -30,6 +30,8 @@ Generate the daily substitution sheet as an A3 portrait PDF for either campus or
 
 Record dated short leave, its selected periods, request date, classification, notes and optional attachment. The advisory daily limit is half the teacher's scheduled periods, rounded down; warnings do not prevent saving.
 
+The **Esporta registro completo PDF** action downloads all dated permits and manual balances, regardless of the author filter or current page. The report includes recovery details and outstanding hours.
+
 Recovery assignments (**RP**) reduce eligible outstanding debt. Dated permits expire after **two calendar months**, clamped to the target month's last day. Recovery before the permit date is supported subject to eligibility checks. Manual balances without a date represent earlier outstanding hours and have no automatic expiry. Timetable commitments, receptions and campus travel affect eligibility.
 
 ### Orari and receptions

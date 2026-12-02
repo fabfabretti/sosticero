@@ -38,6 +38,30 @@ class OverrideApiTest(unittest.TestCase):
     def candidates(self, day=DAY):
         return self.client.get('/api/candidates', params=dict(day=day, key='absent|2|1A')).json()
 
+    def test_impact_dates_include_only_date_indexed_state(self):
+        from backend.storage import EMPTY
+        state = copy.deepcopy(EMPTY)
+        state['abs']['2026-10-12'] = {}
+        state['permitIds']['2026-10-13'] = {}
+        state['asg']['2026-10-14'] = {}
+        state['manualRecoveries']['permit-id'] = ['Recovery']
+        state['manualPermits']['teacher-id'] = {}
+        state['paidAvailability']['1'] = {}
+        self.assertEqual(timetables.dates(state, {'days': {'2026-10-15': {}}}),
+                         ['2026-10-12', '2026-10-13', '2026-10-14', '2026-10-15'])
+
+    def test_preview_with_manual_recovery_identifier(self):
+        from backend.storage import Store, EMPTY
+        store = Store(self.path)
+        with store.connect() as db:
+            state = store.read(db, 'state', copy.deepcopy(EMPTY))
+            state['manualRecoveries'] = {'344bb28840b24375aab214c244ae2983': ['Recovery']}
+            store.write(db, 'state', state)
+        data = self.draft()
+        data['cells']['lun|2']['disabled'] = True
+        response = self.client.post('/api/orari/preview', json=data)
+        self.assertEqual(response.status_code, 200, response.text)
+
     def test_move_is_dated_and_original_and_archive_preserved(self):
         original = self.client.get('/api/export').json()['timetables']
         data = self.draft(end='2026-10-16')

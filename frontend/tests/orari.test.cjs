@@ -274,6 +274,41 @@ test('failed save preserves the edited draft and clears stale preview', async ()
   assert.ok(s.nodes().some(n => n.props?.role === 'alert' && n.props.children.includes('scaduta')));
   assert.ok(!s.nodes().some(n => n.props?.children === 'Conferma e salva'));
 });
+test('preview and save failures appear next to the retained editor', async () => {
+  for (const failed of ['orari/preview', 'orari/override']) {
+    const s = await loaded(async url => {
+      if (url.startsWith('orari?')) return orari;
+      if (url === failed) throw Error('Errore di prova');
+      if (url === 'orari/preview') return { token: 't', days: [] };
+      return types;
+    });
+    s.nodes().find(n => n.props?.['aria-label'] === 'Modifica orario di Anna').props.onClick();
+    s.nodes().find(n => n.props?.['aria-label'] === 'Modifica POT Mar 2ª POT').props.onKeyDown({altKey:true,key:'ArrowDown',preventDefault(){}});
+    s.nodes().find(n => n.props?.['aria-label'] === 'Fino al (facoltativo)').props.onChange({target:{value:'2026-10-25'}});
+    await s.nodes().find(n => n.type === 'button' && n.props.children === 'Salva').props.onClick();
+    const nodes = s.nodes();
+    assert.equal(nodes.filter(n => n.props?.role === 'alert' && String(n.props.children).includes('Errore di prova')).length, 1);
+    assert.ok(nodes.findIndex(n => n.props?.role === 'alert') > nodes.findIndex(n => n.props?.['aria-label'] === 'Modifica orario di Anna' && n.props.role === 'group'));
+    assert.equal(nodes.find(n => n.props?.['aria-label'] === 'Fino al (facoltativo)').props.value, '2026-10-25');
+    assert.ok(nodes.some(n => n.props?.['aria-label'] === 'Modifica POT Mar 3ª POT'));
+  }
+});
+
+test('a refresh failure after a successful save reports the saved state', async () => {
+  let loads = 0;
+  const s = await loaded(async url => {
+    if (url.startsWith('orari?')) { if (++loads > 1) throw Error('offline'); return orari; }
+    if (url === 'orari/preview') return { token: 't', days: [] };
+    if (url === 'orari/override') return { ok: true };
+    return types;
+  });
+  s.nodes().find(n => n.props?.['aria-label'] === 'Modifica orario di Anna').props.onClick();
+  await s.nodes().find(n => n.type === 'button' && n.props.children === 'Salva').props.onClick();
+  const nodes = s.nodes();
+  assert.ok(nodes.some(n => n.props?.role === 'alert' && String(n.props.children).includes('Salvato. Impossibile aggiornare')));
+  assert.ok(!nodes.some(n => n.props?.role === 'group' && n.props['aria-label'] === 'Modifica orario di Anna'));
+});
+
 test('drag shows a floating preview without disabling and keyboard movement remains available', async () => {
   const s = await loaded();
   s.nodes().find(n => n.props?.['aria-label'] === 'Modifica orario di Anna').props.onClick();

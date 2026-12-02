@@ -45,3 +45,12 @@ token-dense.
   bundle (check the asset hash in the HTML), that's sufficient proof.
 - **Stop after the decisive signal.** A rebuilt container with the new bundle
   is the verification that matters; extra passes add noise and tokens.
+
+## Efficient investigation and verification
+
+- Inspect the relevant code and existing tests together; use targeted searches and bounded output. Avoid printing full data records, logs, skill files, or command results when a concise excerpt answers the question.
+- Choose focused tests that cover the change and its affected callers. Run overlapping suites only when a failure, later change, or unresolved concern makes another run useful. Reuse earlier results and stop after the required checks pass.
+- Batch independent checks where practical. For long-running builds, tests, and deployments, use bounded waits rather than frequent short polls; report meaningful progress and failures without repeating unchanged status.
+- If an isolated test stalls, diagnose the first blocked operation before restarting or broadening tests. Check the project's `.venv` for backend tests and the local Podman Compose provider, socket, and container DNS/network connectivity for container builds. Use an installed provider or an isolated build DNS workaround when needed; do not change global configuration or weaken database safeguards.
+- Reuse an authenticated SSH control connection for deployment and subsequent read-only checks when possible. Rely on checks already performed by `./scripts/deploy.sh`; add only the read-only verification needed to resolve a remaining uncertainty.
+- Complete required OpenSpec tracking and deployment checks without repeatedly printing full instruction or status JSON; request or show only the fields needed for the next step.

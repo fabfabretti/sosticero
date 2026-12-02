@@ -42,7 +42,8 @@ def ledger(state, exclude=None):
                 p['recoveries'].append(dict(date=day, h=int(key.split('|')[1]), key=key))
     for p in permits.values():
         p['recoveries'].sort(key=lambda r: (r['date'], r['h'], r['key']))
-        p['recovered'] = len(p['recoveries'])
+        p['manualRecoveries'] = state.get('manualRecoveries', {}).get(p['id'], [])
+        p['recovered'] = len(p['recoveries']) + len(p['manualRecoveries'])
         p['remaining'] = p['hours'] - p['recovered']
     return permits
 
@@ -97,7 +98,13 @@ def validate(state):
         values += [p['id'] for p in manual.values()]
         if actual != expected or any(not isinstance(v, str) or not v or len(v) > 100 for v in values) or len(values) != len(set(values)):
             raise ValueError()
+        manual_recoveries = state.get('manualRecoveries', {})
+        dated_ids = {v for ts in ids.values() for v in ts.values()}
+        if not isinstance(manual_recoveries, dict) or any(pid not in dated_ids or not isinstance(notes, list) or not notes or any(not isinstance(n, str) or not n.strip() or len(n) > 2000 for n in notes) for pid, notes in manual_recoveries.items()):
+            raise ValueError()
         permits = ledger(state)
+        if any(p['remaining'] < 0 for p in permits.values()):
+            raise ValueError()
         for day, assignments in state['asg'].items():
             for a in assignments.values():
                 if 'accepted' in a and (type(a['accepted']) is not bool or a.get('t') not in ('RP', 'PAID')):
@@ -115,6 +122,6 @@ def validate(state):
 
 def protect(state, pid, teacher, day, hours):
     p = ledger(state).get(pid)
-    if p and p['recoveries'] and (hours is None or teacher != p['teacher'] or len(hours) < p['recovered']
+    if p and p['recovered'] and (hours is None or teacher != p['teacher'] or len(hours) < p['recovered']
             or any(r['date'] > deadline(day) for r in p['recoveries'])):
-        raise ValueError('Permesso con recuperi collegati: risolvi prima le assegnazioni RP interessate.')
+        raise ValueError('Permesso con recuperi collegati: risolvi prima i recuperi manuali o le assegnazioni RP interessate.')

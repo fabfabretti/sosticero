@@ -58,7 +58,11 @@ def dataset(history, day):
 
 
 def dates(state, facts):
-    return sorted(set(facts['days']).union(*(set(v) for k, v in state.items() if k not in ('manualPermits', 'manualPermitNotes', 'paidAvailability'))))
+    date_fields = ('substitutionRefusals', 'abs', 'cf', 'dis', 'disSites', 'asg', 'permessi',
+                   'permitRequests', 'permitIds', 'absenceKinds', 'classAbsenceKinds', 'permitKinds',
+                   'permitCreators', 'absenceNotes', 'classAbsenceNotes', 'permitNotes',
+                   'absenceAttachments', 'classAbsenceAttachments', 'permitAttachments', 'disAttachments')
+    return sorted(set(facts['days']).union(*(state.get(key, {}) for key in date_fields)))
 
 
 def resolver(history):

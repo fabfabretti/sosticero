@@ -26,7 +26,8 @@ def snapshot(state, ds=None, day=None):
     for group, metadata in METADATA.items():
         for d, entries in state[group].items():
             for identifier, value in entries.items():
-                records[key(group, d, identifier)] = digest([value, *[state.get(m, {}).get(d, {}).get(identifier) for m in metadata]])
+                extra = state.get('manualRecoveries', {}).get(state.get('permitIds', {}).get(d, {}).get(identifier)) if group == 'permessi' else None
+                records[key(group, d, identifier)] = digest([value, *[state.get(m, {}).get(d, {}).get(identifier) for m in metadata], extra])
     for weekday, entries in state.get('paidAvailability', {}).items():
         for identifier, value in entries.items():
             records[key('paidAvailability', weekday, identifier)] = digest(value)

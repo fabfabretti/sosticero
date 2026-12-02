@@ -46,6 +46,7 @@ class Edit(ConditionalWrite):
 
 
 class Permit(ConditionalWrite):
+    manual_recoveries: list[StrictStr] | None = None
     attachment: Attachment | None = None
     note: StrictStr | None = None
     classification: Literal['planned', 'last_minute', 'trip', 'strike', 'assembly'] | None = None
@@ -269,6 +270,7 @@ def create_app(path=None, seed=None):
         state.setdefault('permessi', {})
         state.setdefault('permitRequests', {})
         state.setdefault('permitIds', {})
+        state.setdefault('manualRecoveries', {})
         state.setdefault('absenceKinds', {})
         state.setdefault('classAbsenceKinds', {})
         state.setdefault('permitKinds', {})
@@ -1124,6 +1126,16 @@ def create_app(path=None, seed=None):
             pid = state['permitIds'].get(old_day, {}).get(old_teacher)
             if pid:
                 recovery.protect(state, pid, e.id, d, e.hours)
+            if 'manual_recoveries' in e.model_fields_set:
+                if not pid or e.manual_recoveries is None:
+                    raise ValueError('Recuperi manuali non validi.')
+                notes = [n.strip() for n in e.manual_recoveries]
+                if any(not n or len(n) > 2000 for n in notes):
+                    raise ValueError('Inserisci una nota valida per ogni recupero manuale.')
+                if notes:
+                    state['manualRecoveries'][pid] = notes
+                else:
+                    state['manualRecoveries'].pop(pid, None)
             if e.hours is None:
                 state['permitIds'].get(d, {}).pop(e.id, None)
                 permits.get(d, {}).pop(e.id, None)
@@ -1498,6 +1510,8 @@ def create_app(path=None, seed=None):
                         paid.migrate(dates)
                     paid.validate(dates, ds['teachers'])
                     continue
+                if group == 'manualRecoveries':
+                    continue  # Validated with permit identities and recovery capacity below.
                 if group == 'manualPermitNotes':
                     if any(i not in state['manualPermits'] or i not in ds['teachers'] or not isinstance(value, str) or not value.strip() for i, value in dates.items()):
                         raise ValueError('Nota senza saldo manuale valido.')

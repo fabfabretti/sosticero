@@ -10,3 +10,5 @@ Assignments optionally persist `campusNotice: {fingerprint, communicated, accept
 All teacher-facing clipboard templates (recupero permesso, paid substitution and campus change) greet the assigned teacher as `Gentile Professore/Professoressa <nome>,` and sign with the currently authenticated account's full `name`. Copying uses the current displayed teacher name, as managed in Administration, without changing communication or acceptance status.
 
 Teacher names are managed by administrators with `POST /api/teacher-name`, supplying `teacher`, `name`, and the previously observed `previous` name. Stale edits are rejected. The former `/api/orari/name` endpoint is removed. Schema 14 archives contain canonical `teacherNames`; legacy name overrides are converted on restore.
+
+Dated permit edits can include `manual_recoveries`, a list of non-empty notes (one per manually recovered hour). Omitting the field preserves existing entries; an empty list removes them. The permit response includes `manualRecoveries` in its recovery summary. Manual entries have no date and count against the permit capacity alongside RP assignments.

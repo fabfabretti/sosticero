@@ -163,6 +163,7 @@ function app(localStorage = { getItem: () => null, setItem() {} }, confirm = () 
       if (id === './PaidHours') return { PaidHours: 'paid-hours' };
       if (id === './PaidActions') return { PaidActions: 'paid-actions' };
       if (id === './RecoveryActions') return { RecoveryActions: 'recovery-actions' };
+      if (id === './permessiPdf') return { generatePermessiPdf: () => ({ save() {} }) };
       if (id === './timetables') return timetables;
       if (id === 'react-router') return router;
       if (id.endsWith('.css')) return {};
@@ -1571,4 +1572,18 @@ test('refusal sends preconditions and leaves history visible after release and r
     const replacement = await loaded({ ...released, state: { ...released.state, asg: { [todayYmd]: { [row.k]: { v: 't', t: 'POT' } } } } });
     assert.match(JSON.stringify(replacement.render().find(n => n.props.className === 'refusal-note').props.children), /Rossi, Bianchi/);
   }
+});
+
+test('manual permit recovery can be edited and shown beside a linked substitution', async () => {
+  const a = app(); a.go('/permessi'); a.render();
+  a.requests.shift().resolve({ ...permitData, permessi: { '2026-10-12': { t: [2,3,4] } }, recoveries: { '2026-10-12': { t: { id: 'p', deadline: '2026-12-12', remaining: 1, recovered: 2, expired: false, manualRecoveries: ['Existing note'], recoveries: [{date: '2026-10-19', h: 4, key: 'a|4|1A'}] } } } });
+  await settle();
+  assert.ok(a.render().some(n => n.type === 'li' && Array.isArray(n.props.children) && n.props.children.join('').includes('Existing note')));
+  a.render().find(n => n.props?.['aria-label'] === 'Modifica permesso di Contartase').props.onClick();
+  const checks = () => a.render().filter(n => n.type === 'input' && n.props.type === 'checkbox' && n.props.onChange && n.props.checked !== undefined);
+  assert.equal(checks().filter(n => n.props.checked).length, 1);
+  checks().at(-1).props.onChange({target:{checked:true}});
+  a.render().find(n => n.props?.['aria-label'] === 'Nota recupero 2').props.onChange({target:{value:'New note'}});
+  permitForm(a).props.onSubmit({preventDefault(){}});
+  assert.deepEqual(JSON.parse(a.requests.shift().options.body).manual_recoveries, ['Existing note', 'New note']);
 });
