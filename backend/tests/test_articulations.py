@@ -119,9 +119,10 @@ class ArticulationsTest(unittest.TestCase):
         self.assertEqual(eligibility(ds, state, '2026-11-10', row, ds['teachers']['french'])['ty'], 'D')
 
     def test_whole_class_and_unknown_scope_do_not_claim_group_compresence(self):
-        raw = {'docenti': [{'id': 'teacher', 'nome_originale': 'Whole'}, {'id': 'french', 'nome_originale': 'French'}],
+        raw = {'docenti': [{'id': 'teacher', 'nome_originale': 'Whole'}, {'id': 'french', 'nome_originale': 'French'}, {'id': 'german', 'nome_originale': 'German'}],
                'orario': [{'docente': 'teacher', 'giorno': 'mar', 'ora': 7, 'classi': ['1CE'], 'sede': 'centrale'},
-                          {'docente': 'french', 'giorno': 'mar', 'ora': 7, 'classi': ['1CE'], 'sede': 'centrale'}]}
+                          {'docente': 'french', 'giorno': 'mar', 'ora': 7, 'classi': ['1CE'], 'sede': 'centrale'},
+                          {'docente': 'german', 'giorno': 'mar', 'ora': 7, 'classi': ['1CE'], 'sede': 'centrale'}]}
         ds = normalize_dataset(raw)
         doc = self.fixture()
         doc['scopes'][0].update(slot='french|mar|7', groups=['fr'], basis=copy.deepcopy(ds['lessons']['french|mar|7']))
@@ -135,7 +136,10 @@ class ArticulationsTest(unittest.TestCase):
         ds['articulations'] = articulations.resolve(doc, ds, '2026-11-10')
         row = rows(ds, state, '2026-11-10')[0]
         self.assertTrue(row['unresolved'])
-        self.assertIsNone(eligibility(ds, state, '2026-11-10', row, ds['teachers']['french']))
+        for teacher in ('french', 'german'):
+            candidate = eligibility(ds, state, '2026-11-10', row, ds['teachers'][teacher])
+            self.assertEqual(candidate['ty'], 'C')
+            self.assertEqual(candidate['typeLabel'], 'Compresenza')
 
     def test_other_class_group_names_use_same_rules(self):
         groups = [{'id': 'ae', 'class': '4AE/RIM', 'name': 'AE'}, {'id': 'rim', 'class': '4AE/RIM', 'name': 'RIM'}]

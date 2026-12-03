@@ -14,6 +14,19 @@ A teacher scheduled with another group of the same parent class and period SHALL
 - **WHEN** that teacher is absent or already assigned elsewhere in the period
 - **THEN** the teacher cannot be assigned to the uncovered group
 
+### Requirement: Candidate for unresolved articulation
+Teachers linked to the same parent class and period as an explicitly unresolved articulation SHALL be shown as Compresenza candidates without implying a confirmed group assignment. Existing candidate visibility, availability, confirmation and hard restriction policies SHALL apply.
+
+#### Scenario: Both teachers remain candidates while group is unverified
+- **WHEN** Laudisa Gemma's 1CE lesson in period 2 is marked "articolazione da verificare" on 9 December and Mazzetto is linked to the same class and period
+- **THEN** both Laudisa and Mazzetto are shown as Compresenza candidates for the coverage
+- **AND** the articulation remains visibly unverified
+- **AND** neither candidate is presented as belonging to a confirmed group
+
+#### Scenario: Unresolved articulation does not bypass restrictions
+- **WHEN** either teacher is absent or already assigned elsewhere in the period
+- **THEN** that teacher cannot be assigned despite being listed as a Compresenza candidate
+
 ### Requirement: Release depends on all students in the lesson
 Automatic class-out availability SHALL require all groups covered by a lesson to be out. Unknown group membership SHALL NOT by itself establish that the teacher is released or belongs to a particular group.
 

@@ -308,11 +308,12 @@ def eligibility(ds, state, day, row, teacher, policies=None):
     keys = []
     released = lesson_out(ds, state, day, i, h, l, row['k'])
     disabled = bool(l and l.get('disabled'))
-    parent = row.get('parent') if not row.get('unresolved') else None
+    parent = row.get('parent')
     candidate_scope = (articulations.lesson_scope(ds, f"{i}|{DAYS[date.fromisoformat(day).weekday()]}|{h}", parent)
                        if parent and l and parent in l['classes'] else None)
     same_site = bool(l and l.get('site') and l['site'] == row['sede'])
     row_scope = set(row.get('groups', [row['c']]))
+    unresolved_compresenza = bool(row.get('unresolved') and parent and l and parent in l['classes'] and same_site)
     same_class_activity = bool(class_commitment(l) and l['site'] and l['site'] == row['sede'] and same_room and ((not row.get('parent') and row['c'] in l['classes']) or (candidate_scope is not None and row_scope <= candidate_scope)))
     if (manual or released) and not disabled:
         ty, keys = 'D', ['derived:available']
@@ -322,6 +323,8 @@ def eligibility(ds, state, day, row, teacher, policies=None):
     elif l and activity_codes(l):
         ty = min(activity_codes(l), key=lambda code: (code not in ('DIS', 'UTC', 'UTS'), code))
         keys = ['code:' + code for code in activity_codes(l)]
+    elif unresolved_compresenza:
+        ty, keys = 'C', ['derived:itp']
     elif candidate_scope is not None and candidate_scope.isdisjoint(row_scope) and candidate_scope and same_site:
         ty, keys = 'CG', ['derived:articulation']
     elif l and (((not row.get('parent')) and row['c'] in l['classes']) or (candidate_scope is not None and row_scope <= candidate_scope)) and same_site and same_room:
@@ -361,6 +364,8 @@ def eligibility(ds, state, day, row, teacher, policies=None):
         label = 'Compresenza articolazione · ' + parent + ' [' + ', '.join(sorted(names)) + ']'
     if ty in ('CP', 'CA'):
         label = LABELS[ty]
+    elif unresolved_compresenza:
+        label = LABELS['C']
     elif same_class_activity:
         label = 'Compresenza - ' + activity_codes(l)[0]
     if disabled:
