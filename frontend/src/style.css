@@ -496,6 +496,10 @@ thead th {
 .stats-panel-heading .site-filter { margin: 0; }
 .stats-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .stats-chart { height: 280px; width: 100%; min-width: 0; font-size: 12px; }
+.stats-series { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 16px; }
+.stats-series button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: 12px; color: var(--ink); }
+.stats-series button[aria-pressed="false"] { color: var(--mute); text-decoration: line-through; }
+.stats-series-swatch { display: inline-block; width: 20px; border-top: 3px solid; }
 .stats-scroll { overflow: auto; max-height: 480px; }
 .stats-scroll table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .stats-scroll caption { color: var(--mute); text-align: left; padding: 8px 0; font-size: 12px; }
@@ -839,25 +843,25 @@ a { color: var(--text); }
 .stats-demand .stats-scroll table { table-layout: fixed; }
 .stats-demand .stats-scroll th, .stats-demand .stats-scroll td { white-space: normal; overflow-wrap: anywhere; }
 
-.composition-chart {
+.stats-page {
   --chart-1: #f28b82; --chart-2: #e9b34f; --chart-3: #55d1a5; --chart-4: #90b8e8;
   --chart-5: #a7c47a; --chart-6: #d6a0ed; --chart-7: #f3a4c0; --chart-8: #8cd6d5;
   --chart-9: #f1bc88; --chart-10: #bac4f1; --chart-11: #d8cf76; --chart-12: #e7a69b;
   --chart-13: #a5d6b6; --chart-14: #c5b1df; --chart-15: #e4bf9d; --chart-16: #c6c6c6;
 }
-:root[data-theme="light"] .composition-chart, .stats-print-preview .composition-chart {
+:root[data-theme="light"] .stats-page, .stats-print-preview {
   --chart-1: #a82e2a; --chart-2: #815100; --chart-3: #006b48; --chart-4: #255587;
   --chart-5: #4b6823; --chart-6: #713a87; --chart-7: #973d62; --chart-8: #006c70;
   --chart-9: #94501c; --chart-10: #414f91; --chart-11: #706000; --chart-12: #99463c;
   --chart-13: #286447; --chart-14: #674d87; --chart-15: #80502c; --chart-16: #565656;
 }
-@media (prefers-color-scheme: light) { :root:not([data-theme]) .composition-chart {
+@media (prefers-color-scheme: light) { :root:not([data-theme]) .stats-page {
   --chart-1: #a82e2a; --chart-2: #815100; --chart-3: #006b48; --chart-4: #255587;
   --chart-5: #4b6823; --chart-6: #713a87; --chart-7: #973d62; --chart-8: #006c70;
   --chart-9: #94501c; --chart-10: #414f91; --chart-11: #706000; --chart-12: #99463c;
   --chart-13: #286447; --chart-14: #674d87; --chart-15: #80502c; --chart-16: #565656;
 } }
-@media print { .composition-chart {
+@media print { .stats-page {
   --chart-1: #a82e2a; --chart-2: #815100; --chart-3: #006b48; --chart-4: #255587;
   --chart-5: #4b6823; --chart-6: #713a87; --chart-7: #973d62; --chart-8: #006c70;
   --chart-9: #94501c; --chart-10: #414f91; --chart-11: #706000; --chart-12: #99463c;

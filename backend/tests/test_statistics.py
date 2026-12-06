@@ -41,8 +41,13 @@ class StatisticsTest(unittest.TestCase):
         self.assertFalse(self.client.get('/api/day/' + DAY).json()['issues'])
         self.assign('pot').raise_for_status()
         self.assertEqual(self.report()['coverage'], 100)
+        result = self.report()
+        self.assertEqual(result['daily'][0]['coverageTypes'], result['types'])
+        self.assertEqual(sum(result['daily'][0]['coverageTypes'].values()), 1)
+        self.assertEqual(self.report(campus='succursale')['daily'][0]['coverageTypes'], {})
         self.entry('pot', [2]).raise_for_status()
         self.assertEqual(self.report()['totals']['covered'], 0)
+        self.assertEqual(self.report()['daily'][0]['coverageTypes'], {})
         self.entry('pot', None).raise_for_status()
         self.assertEqual(self.report()['totals']['covered'], 1)
         self.assign(None).raise_for_status()
@@ -229,3 +234,24 @@ class AbsenceBreakdownsTest(unittest.TestCase):
             changed['orario'] = [r for r in changed['orario'] if r['docente'] != 'absent']
             import_version(client, changed, '2026-10-19').raise_for_status()
             self.assertEqual(client.get('/api/stats', params=query).json()['teacherAbsences'][0]['hours'], 1)
+
+
+class DailyCoverageTest(unittest.TestCase):
+    def test_daily_types_follow_campus_and_exclude_pending(self):
+        def slot(teacher, site):
+            return dict(teacher=teacher, h=1, site=site, provenance='recorded', manual=True, permit=False)
+        def row(site, outcome, kind):
+            return dict(site=site, h=1, c='1A', outcome=outcome, assignment={'t': kind}, valid=True)
+        facts = {'days': {
+            '2026-10-12': {'absences': {'a': slot('a', 'centrale'), 'b': slot('b', 'succursale')},
+                           'demand': {'1': row('centrale', 'covered', 'PAID'), '2': row('centrale', 'covered', 'RP'),
+                                      '3': row('succursale', 'covered', 'POT'), '4': row('centrale', 'pending', 'PAID')}, 'issues': []},
+            '2026-10-13': {'absences': {'a': slot('a', 'centrale')}, 'demand': {'1': row('centrale', 'covered', 'RP')}, 'issues': []},
+        }}
+        total = statistics.report(facts, today=date(2026, 10, 14))
+        central = statistics.report(facts, campus='centrale', today=date(2026, 10, 14))
+        self.assertEqual(total['daily'][0]['coverageTypes'], {'PAID': 1, 'RP': 1, 'POT': 1})
+        self.assertEqual(central['daily'][0]['coverageTypes'], {'PAID': 1, 'RP': 1})
+        self.assertEqual(central['daily'][1]['coverageTypes'], {'RP': 1})
+        self.assertEqual(central['types'], {'PAID': 1, 'RP': 2})
+        self.assertEqual(sum(central['daily'][0]['coverageTypes'].values()), central['daily'][0]['covered'])

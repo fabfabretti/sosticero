@@ -15,7 +15,7 @@ const jsx = (type, props) => ({ type, props });
 const calendar = load('src/StatsCalendar.tsx', { 'react/jsx-runtime': { jsx, jsxs: jsx } });
 const counts = { teachers: 2, teacherHours: 2, demand: 1, covered: 0, uncovered: 1, late: 0, early: 0, pending: 0 };
 const fixture = { campus: 'centrale', period: 'all', start: '2026-10-12', end: '2026-10-13', days: 1,
-  totals: counts, averages: counts, coverage: 0, daily: [{ date: '2026-10-12', ...counts }],
+  totals: counts, averages: counts, coverage: 0, daily: [{ date: '2026-10-12', coverageTypes: {}, ...counts }],
   weekdays: Array.from({ length: 7 }, (_, weekday) => ({ weekday, days: weekday === 0 ? 1 : 0, ...counts })),
   hours: [{ hour: 2, teachers: 2, teacherHours: 2, demand: 1 }],
   heatmap: [{ weekday: 0, hour: 2, days: 1, teachers: 2, teacherHours: 2, demand: 1 }],
@@ -127,7 +127,7 @@ test('summary leads with daily averages; daily trend uses lines and averages use
   for (const trend of trends) {
     const children = flatten(trend.type(trend.props));
     assert.equal(children.filter(n => n.type === (trend.props.bars ? 'Bar' : 'Line')).map(n => n.props.dataKey).join(','), trend.props.bars ? 'demand' : 'demand,teacherHours,teachers');
-    assert.ok(children.some(n => n.type === 'Legend'));
+    assert.ok(children.some(n => trend.props.bars ? n.type === 'Legend' : n.props?.['aria-label'] === 'Indicatori dell’andamento'));
   }
 });
 
@@ -355,4 +355,38 @@ test('reconstructed hours stay in the methodology without a warning banner', asy
   const nodes = s.render();
   assert.ok(!nodes.some(n => n.props?.className === 'stats-warning'));
   assert.ok(nodes.some(n => n.type === 'p' && String(n.props.className).includes('stats-method') && JSON.stringify(n.props.children).includes('ricostruite')));
+});
+
+
+test('trend legends toggle individual lines and stacked coverage types', () => {
+  let cursor = 0; const slots = [];
+  const react = { useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = initial; return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }]; } };
+  const { Trend, CoverageTrend } = load('src/Stats.tsx', { react, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'fragment' }, './stats-report': reporting, './StatsCharts': {}, './StatsAvailability': {}, './StatsCalendar': {}, './HeatCell': {}, './Attachments': {}, recharts: new Proxy({}, { get: (_, name) => name }) });
+  const render = (component, props) => { cursor = 0; return flatten(component(props)); };
+  let nodes = render(Trend, { series: [] });
+  const find = (label) => nodes.find(n => n.type === 'button' && n.props.children?.[1] === label);
+  assert.equal(find('Ore da coprire').props['aria-pressed'], true);
+  assert.equal(find('Docenti assenti').props['aria-pressed'], false);
+  assert.equal(nodes.find(n => n.type === 'Line' && n.props.dataKey === 'teachers').props.hide, true);
+  find('Docenti assenti').props.onClick(); nodes = render(Trend, { series: [] });
+  assert.equal(nodes.find(n => n.type === 'Line' && n.props.dataKey === 'teachers').props.hide, false);
+  slots.length = 0;
+  const daily = [{ date: '2026-10-12', coverageTypes: { PAID: 3, RP: 2 } }];
+  nodes = render(CoverageTrend, { daily, types: ['PAID', 'RP'] });
+  assert.equal(nodes.filter(n => n.type === 'Area').length, 2);
+  assert.equal(nodes.find(n => n.type === 'Area' && n.props.name === 'A pagamento').props.dataKey(daily[0]), 3);
+  assert.equal(nodes.find(n => n.type === 'Area' && n.props.name === 'A pagamento').props.fill, '#ed1c24');
+  assert.equal(find('A pagamento').props.children[0].props.style.borderColor, '#ed1c24');
+  find('A pagamento').props.onClick(); nodes = render(CoverageTrend, { daily, types: ['PAID', 'RP'] });
+  assert.equal(nodes.find(n => n.type === 'Area' && n.props.name === 'A pagamento').props.hide, true);
+  assert.equal(find('RP').props['aria-pressed'], true);
+});
+
+
+test('paid coverage stays red in the coverage pie regardless of type order', async () => {
+  const s = screen(); s.render();
+  s.requests[0].resolve({ ...fixture, types: { RP: 2, PAID: 1, POT: 3 }, totals: { ...counts, covered: 6 } }); await settle();
+  const pie = s.render().find(n => n.type === 'composition-pie');
+  assert.equal(pie.props.slices.find(slice => slice.name === 'A pagamento').color, '#ed1c24');
+  assert.ok(pie.props.slices.filter(slice => slice.name !== 'A pagamento').every(slice => slice.color !== '#ed1c24'));
 });

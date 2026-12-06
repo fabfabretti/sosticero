@@ -567,6 +567,7 @@ async function permitsLoaded(records = {}, confirm) {
   assert.equal(a.requests[0].url, '/api/permessi');
   a.requests.shift().resolve({ ...permitData, permessi: records });
   await settle();
+  a.render().find(n => n.type === 'button' && n.props.children === '+ Aggiungi permesso').props.onClick();
   return a;
 }
 const permitTeacher = a => a.render().find(n => n.type === 'input' && n.props['aria-label'] === 'Cerca docente');
@@ -836,12 +837,12 @@ test('permit classification loads saved choice and keeps separate creation prefe
   assert.equal(JSON.parse(a.requests[0].options.body).classification, 'last_minute');
   a.requests.shift().resolve({ ok: true }); await settle();
   const response = { ...permitData, permessi: { '2026-10-12': { t: [2] } }, permitKinds: { '2026-10-12': { t: 'planned' } } };
-  a.requests.shift().resolve(response); await settle(); assert.equal(pressed(a, 'Last minute'), true);
+  a.requests.shift().resolve(response); await settle(); clickText(a, '+ Aggiungi permesso'); assert.equal(pressed(a, 'Last minute'), true);
   a.render().find(n => n.props?.['aria-label'] === 'Modifica permesso di Contartase').props.onClick(); assert.equal(pressed(a, 'Programmata'), true);
   clickText(a, 'Programmata'); permitForm(a).props.onSubmit({ preventDefault() {} }); assert.equal(JSON.parse(a.requests[0].options.body).classification, null);
-  a.requests.shift().resolve({ ok: true }); await settle(); a.requests.shift().resolve({ ...response, permitKinds: {} }); await settle(); assert.equal(pressed(a, 'Last minute'), true);
+  a.requests.shift().resolve({ ok: true }); await settle(); a.requests.shift().resolve({ ...response, permitKinds: {} }); await settle(); clickText(a, '+ Aggiungi permesso'); assert.equal(pressed(a, 'Last minute'), true);
   a.render().find(n => n.props?.['aria-label'] === 'Modifica permesso di Contartase').props.onClick(); assert.equal(pressed(a, 'Last minute'), false);
-  clickText(a, 'Programmata'); clickText(a, 'Annulla modifica'); assert.equal(pressed(a, 'Last minute'), true);
+  clickText(a, 'Programmata'); clickText(a, 'Annulla modifica'); clickText(a, '+ Aggiungi permesso'); assert.equal(pressed(a, 'Last minute'), true);
 });
 
 test('permit dates default to today in Italian format and reject invalid calendar dates', async () => {
@@ -939,9 +940,9 @@ test('permit notes load, preserve failed edits and reset after save/cancel', asy
   permitForm(a).props.onSubmit({ preventDefault() {} });
   a.requests.shift().resolve({ ok: true }); await settle();
   a.requests.shift().resolve(response); await settle();
-  assert.equal(noteField(a, 'Note permesso').props.value, '');
+  assert.equal(noteField(a, 'Note permesso'), undefined);
   edit(); clickText(a, 'Annulla modifica');
-  assert.equal(noteField(a, 'Note permesso').props.value, '');
+  assert.equal(noteField(a, 'Note permesso'), undefined);
   edit(); noteField(a, 'Note permesso').props.onChange({ target: { value: '' } });
   permitForm(a).props.onSubmit({ preventDefault() {} });
   assert.equal(JSON.parse(a.requests[0].options.body).note, '');
@@ -1096,11 +1097,11 @@ test('both Permessi creation modes show notes before teacher selection and save 
   a.requests.shift().resolve({ ok: true }); await settle();
   const response = { ...permitData, manualPermits: { t: { id:'m', hours:8, recovered:0, remaining:8, recoveries:[] } }, manualPermitNotes: { t:'manual draft' } };
   a.requests.shift().resolve(response); await settle();
-  assert.equal(note().props.value, '');
+  assert.equal(note(), undefined);
   a.render().find(n => n.props?.['aria-label'] === 'Modifica saldo manuale di Contartase').props.onClick();
   assert.equal(note().props.value, 'manual draft');
-  clickText(a, 'Annulla modifica'); assert.equal(note().props.value, '');
-  toggle(false); assert.ok(note());
+  clickText(a, 'Annulla modifica'); assert.equal(note(), undefined);
+  clickText(a, '+ Aggiungi permesso'); toggle(false); assert.ok(note());
 });
 
 test('dated and undated tables expose only their own note', async () => {
@@ -1128,6 +1129,7 @@ test('permit warning uses the timetable effective on the selected date', async (
     {effective:'2026-10-19', dataset:{...permitData.dataset, hours:{}, sites:{}}},
   ]});
   await settle();
+  clickText(a, '+ Aggiungi permesso');
   permitDay(a).props.onChange({target:{value:'12/10/2026'}});
   permitTeacher(a).props.onChange({target:{value:'cont'}});permitTeacher(a).props.onKeyDown({key:'Enter',preventDefault(){}});
   permitHour(a,1).props.onClick();
@@ -1586,4 +1588,24 @@ test('manual permit recovery can be edited and shown beside a linked substitutio
   a.render().find(n => n.props?.['aria-label'] === 'Nota recupero 2').props.onChange({target:{value:'New note'}});
   permitForm(a).props.onSubmit({preventDefault(){}});
   assert.deepEqual(JSON.parse(a.requests.shift().options.body).manual_recoveries, ['Existing note', 'New note']);
+});
+
+test('Permessi opens and closes its dialog and previews the complete report', async () => {
+  const a = app(); a.go('/permessi'); a.render();
+  a.requests.shift().resolve({ ...permitData, permessi: { '2026-10-12': { t: [2] } }, manualPermits: { t: { id: 'm', hours: 2, recovered: 0, remaining: 2, recoveries: [] } } });
+  await settle();
+  assert.equal(permitForm(a), undefined);
+  clickText(a, '+ Aggiungi permesso');
+  assert.ok(a.render().some(n => n.props?.role === 'dialog' && n.props['aria-modal']));
+  a.render().find(n => n.props?.['aria-label'] === 'Chiudi inserimento').props.onClick();
+  assert.equal(permitForm(a), undefined);
+  a.render().find(n => n.props?.['aria-label'] === 'Modifica permesso di Contartase').props.onClick();
+  assert.equal(permitDay(a).props.value, '12/10/2026');
+  clickText(a, 'Annulla modifica');
+  clickText(a, 'Stampa report');
+  assert.ok(a.render().some(n => n.props?.children === 'Anteprima report'));
+  assert.ok(a.render().some(n => n.props?.children === 'Permessi con data'));
+  assert.ok(a.render().some(n => n.props?.children === 'Saldi manuali'));
+  clickText(a, 'Torna a Permessi');
+  assert.ok(a.render().some(n => n.props?.children === '+ Aggiungi permesso'));
 });

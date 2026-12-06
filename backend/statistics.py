@@ -206,6 +206,7 @@ def report(facts, campus='total', period='all', start=None, end=None, today=None
         issues += len(f['issues'])
         count = dict(date=d, teachers=len({s['teacher'] for s in slots}), teacherHours=len(slots), demand=len(rows),
                      **{o: sum(r['outcome'] == o for r in rows) for o in OUTCOMES})
+        count['coverageTypes'] = dict(Counter(r['assignment']['t'] for r in rows if r['outcome'] == 'covered'))
         daily.append(count)
         weekday = date.fromisoformat(d).weekday()
         for h in HOURS:

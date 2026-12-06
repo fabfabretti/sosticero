@@ -23,7 +23,7 @@ test('export uses every permit and balance independently of the visible filtered
   let report;
   const allRecords = Array.from({length: 30}, (_, i) => ({id:`t${i}`, date:'2026-10-01', periods:[1], requested:'', author:i % 2 ? 'centrale' : undefined, recovery: i === 0 ? {deadline:'2026-12-01', remaining:0, recoveries:[{date:'2026-10-02',h:2}],manualRecoveries:['Nota manuale']} : undefined}));
   const data = {dataset:{teachers:{t0:{name:'Docente storico'}}}, manualPermits:{old:{hours:3,recovered:1,remaining:2,recoveries:[{date:'2026-10-03',h:3}]}}};
-  vm.runInNewContext(code, {allRecords, data, today:'2026-12-02', teachingSites:()=>['centrale'], authorLabel:()=> 'Centrale', italianDate:s=>s.split('-').reverse().join('/'), generatePermessiPdf:r=>{report=r;return {save(){}}}});
+  vm.runInNewContext(code, {allRecords, data, today:'2026-12-02', teachingSites:()=>['centrale'], authorLabel:()=> 'Centrale', italianDate:s=>s.split('-').reverse().join('/'), setReport:r=>{report=r}});
   assert.equal(report.permits.length,30);
   assert.equal(report.balances.length,1);
   assert.equal(report.permits.find(r=>r.name === 'Docente storico').cells[6], '02/10/2026 · 2ª ora\nRecuperata manualmente · Nota manuale');

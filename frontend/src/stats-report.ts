@@ -3,7 +3,7 @@ export type Metric = "teachers" | "teacherHours" | "demand";
 export type StatReport = {
   campus: string; period: string; start: string; end: string; days: number;
   totals: Counts; averages: Record<keyof Counts, number | null>; coverage: number | null;
-  daily: (Counts & { date: string })[];
+  daily: (Counts & { date: string; coverageTypes: Record<string, number> })[];
   weekdays: (Record<keyof Counts, number | null> & { weekday: number; days: number })[];
   hours: { hour: number; teachers: number | null; teacherHours: number | null; demand: number | null }[];
   heatmap: { weekday: number; hour: number; days: number; teachers: number | null; teacherHours: number | null; demand: number | null; observations: { date: string; teachers: number; teacherHours: number; demand: number }[] }[];
@@ -41,6 +41,8 @@ export function reportCsv(data: StatReport): string {
     [], ["Giorno", "Ora", "Date incluse", ...Object.values(metricNames)],
     ...data.heatmap.map(d => [weekdays[d.weekday], d.hour, d.days, d.demand, d.teacherHours, d.teachers]),
     [], ["Tipo copertura", "Ore"], ...Object.entries(data.types).map(([t, n]) => [typeNames[t] || t, n]),
+    [], ["Data · uso coperture", ...Object.keys(data.types).map(t => typeNames[t] || t)],
+    ...data.daily.map(d => [d.date, ...Object.keys(data.types).map(t => d.coverageTypes?.[t] || 0)]),
     [], ["Classe", metricNames.demand], ...data.classes.map(d => [d.name, d.demand]),
     [], ["Tipo di assenza", "Ore docenti assenti", "% delle ore docenti assenti"],
     ...data.absenceTypes.map(d => [absenceKindNames[d.kind] || d.kind, d.hours, d.percentage]),
