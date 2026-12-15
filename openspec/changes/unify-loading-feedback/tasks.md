@@ -31,7 +31,7 @@
 
 - [ ] 5.1 Run frontend tests and production build; verify all paths in design.md's coverage inventory are accounted for, including delayed errors, keyboard access, reduced motion and both themes.
 - [ ] 5.2 Start a unique isolated compose.testing.yaml project with a mktemp database directory using the mandated LOCAL_UID/LOCAL_GID up command; inspect mount and allocated localhost port and verify /api/environment testing=true and red TESTING ribbon before changing data. Exercise delayed date navigation, representative saves/imports/attachments and exports, then stop only this test project.
-- [ ] 5.3 Deploy the verified feature with ./scripts/deploy.sh and perform read-only atlante release, served asset and mount checks; report release verification and any limitation without behavioral production writes.
+- [ ] 5.3 Deploy the verified feature with ./scripts/deploy.sh and perform read-only the application server release, served asset and mount checks; report release verification and any limitation without behavioral production writes.
 
 ## Workflow follow-up
 

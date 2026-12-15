@@ -46,7 +46,7 @@ Compare compact results against the current resolver across baseline/import/staf
 
 ## Migration Plan
 
-No data migration or data rewrite. Verify backend/frontend regressions and production build, then use a unique isolated `compose.testing.yaml` project and temporary database, verifying its mount, allocated port, testing environment and ribbon before mutations. Use synthetic fixtures or SQLite online backup into a checked new temporary destination if realistic data is needed. Stop only this test project after verification. Deploy with `./scripts/deploy.sh`, then perform read-only release/source/assets/environment checks on atlante. A code rollback requires no operational-data restoration for this change. Ask before committing.
+No data migration or data rewrite. Verify backend/frontend regressions and production build, then use a unique isolated `compose.testing.yaml` project and temporary database, verifying its mount, allocated port, testing environment and ribbon before mutations. Use synthetic fixtures or SQLite online backup into a checked new temporary destination if realistic data is needed. Stop only this test project after verification. Deploy with `./scripts/deploy.sh`, then perform read-only release/source/assets/environment checks on the application server. A code rollback requires no operational-data restoration for this change. Ask before committing.
 
 ## Initial-load correction after the first deployment
 

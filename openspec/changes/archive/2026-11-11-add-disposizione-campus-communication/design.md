@@ -43,4 +43,4 @@ Expose controls beside each qualifying substitution. All instances consume share
 
 ## Migration Plan
 
-Optional metadata requires no operational data rewrite; existing groups start false. Verify backup round trips and older-archive reads. Implement and behaviorally verify using an isolated temporary database and `compose.testing.yaml`, then stop that test project. Deploy with `./scripts/deploy.sh` and perform read-only release/mount checks on atlante. Use the deployment snapshot and existing release rollback procedure if necessary; never copy testing data into production. Ask before committing.
+Optional metadata requires no operational data rewrite; existing groups start false. Verify backup round trips and older-archive reads. Implement and behaviorally verify using an isolated temporary database and `compose.testing.yaml`, then stop that test project. Deploy with `./scripts/deploy.sh` and perform read-only release/mount checks on the application server. Use the deployment snapshot and existing release rollback procedure if necessary; never copy testing data into production. Ask before committing.

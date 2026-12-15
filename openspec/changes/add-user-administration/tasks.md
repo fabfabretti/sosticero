@@ -31,7 +31,7 @@
 
 - [x] 5.1 Run relevant backend/frontend regression suites and the production frontend build; verify migration, permissions, attribution, imports/restores, publication and account-management integration pass, without reading minified bundles.
 - [x] 5.2 Rebuild/recreate only a unique isolated compose.testing.yaml project with mktemp TEST_DATA_DIR and explicit -p; inspect mount/allocated port, confirm /api/environment reports testing:true and the red TESTING ribbon before behavioral writes; verify operator/admin workflows and stop only that project afterward.
-- [x] 5.3 Verify intended deployment bootstrap credentials and legacy account mappings through the documented secure procedure, deploy the implemented release with ./scripts/deploy.sh, and verify atlante release marker, served asset hash, environment and health using read-only checks; report any recovery issue and database currently in use.
+- [x] 5.3 Verify intended deployment bootstrap credentials and legacy account mappings through the documented secure procedure, deploy the implemented release with ./scripts/deploy.sh, and verify the application server release marker, served asset hash, environment and health using read-only checks; report any recovery issue and database currently in use.
 
 ## Workflow follow-up
 

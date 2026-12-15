@@ -25,4 +25,4 @@ None.
 
 ## Impact
 
-Daily substitution UI and clipboard formatting; backend assignment APIs, state persistence, archive validation and concurrency handling; current-account signature data. No new external service or automatic message delivery. Implementation verification uses isolated test data, followed by normal atlante deployment and read-only release checks.
+Daily substitution UI and clipboard formatting; backend assignment APIs, state persistence, archive validation and concurrency handling; current-account signature data. No new external service or automatic message delivery. Implementation verification uses isolated test data, followed by normal the application server deployment and read-only release checks.

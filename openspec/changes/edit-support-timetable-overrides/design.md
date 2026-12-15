@@ -36,6 +36,6 @@ The original fixed-class-lesson rule lives in the unarchived `edit-timetable-ove
 
 ## Migration Plan
 
-No operational record backfill is required. Verify old archives and new support round trips before release. Run focused backend/frontend checks and a built isolated test project using `compose.testing.yaml`, unique TEST_PROJECT, mktemp TEST_DATA_DIR and allocated localhost port; inspect its mount and verify testing mode and the red ribbon before mutations. Stop that project after verification. Deploy with `./scripts/deploy.sh` and verify the release read-only on atlante. Ask before committing.
+No operational record backfill is required. Verify old archives and new support round trips before release. Run focused backend/frontend checks and a built isolated test project using `compose.testing.yaml`, unique TEST_PROJECT, mktemp TEST_DATA_DIR and allocated localhost port; inspect its mount and verify testing mode and the red ribbon before mutations. Stop that project after verification. Deploy with `./scripts/deploy.sh` and verify the release read-only on the application server. Ask before committing.
 
 Rollback must account for support patches being unreadable by old binaries: prefer a forward fix, or export evidence and use reviewed override deletion before reverting code. Never silently discard overrides or restore a snapshot over later operational records.

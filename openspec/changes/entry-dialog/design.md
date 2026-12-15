@@ -52,5 +52,5 @@ The campus initializes from `account.campus` and then follows the user's explici
 
 1. Frontend-only change: update the sidebar test harness expectations, then run the frontend test suite and build.
 2. Verify behavior in a container against an isolated database following the project testing rules, including consecutive entries, Escape/backdrop dismissal and a forced conflict.
-3. Deploy to atlante with `./scripts/deploy.sh` and verify the served release using read-only checks; no data migration or storage change is involved.
+3. Deploy to the application server with `./scripts/deploy.sh` and verify the served release using read-only checks; no data migration or storage change is involved.
 4. Rollback is a code revert; no stored data changes shape, so no database restore is required.

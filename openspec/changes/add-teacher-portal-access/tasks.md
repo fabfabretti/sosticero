@@ -12,7 +12,7 @@
 - [x] 2.1 Implement dedicated teacher login/session/logout with separate cookie and typed principal, twelve-hour expiry, rotation, origin/CSRF protections and HTTPS cookie settings; verify expiry, logout replay and coexistence with office sessions.
 - [x] 2.2 Add generic credential failures, dummy hash checks and bounded per-identifier/per-source temporary limits; verify unknown/disabled/wrong-PIN failures, leading-zero login, distributed attempts, cross-identifier attempts and expiry/cleanup of limits.
 - [x] 2.3 Enforce an explicit teacher route allowlist and atomic revocation on email/PIN/status changes; verify teachers cannot access operational day data, full Orari, staffing, administration, exports, attachments or mutations, and unresolved personal links fail closed.
-- [x] 2.4 Document teacher session scope, rate-limit defaults and trusted HTTPS/origin deployment requirements in docs/server-deployment.md; verify existing office authentication regression tests pass.
+- [x] 2.4 Document teacher session scope, rate-limit defaults and trusted HTTPS/origin deployment requirements in AGENTS.md; verify existing office authentication regression tests pass.
 
 ## 3. Personal timetable API
 
@@ -35,7 +35,7 @@
 ## 6. Isolated integration and deployment
 
 - [x] 6.1 Run relevant backend/frontend suites and an isolated container check using compose.testing.yaml, unique TEST_PROJECT, mktemp TEST_DATA_DIR and the prescribed LOCAL_UID/LOCAL_GID up command; inspect mounts/allocated port, verify testing environment and ribbon before mutations, then exercise multi-teacher isolation, batch setup, login, date browsing and reset/revocation without touching operational data.
-- [x] 6.2 Deploy the verified feature with ./scripts/deploy.sh and perform read-only release/environment/health/asset checks on atlante; record the result and stop only this task's test project, leaving the old local operational app stopped.
+- [x] 6.2 Deploy the verified feature with ./scripts/deploy.sh and perform read-only release/environment/health/asset checks on the application server; record the result and stop only this task's test project, leaving the old local operational app stopped.
 
 ## 7. First-release UX corrections
 

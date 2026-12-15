@@ -4,7 +4,7 @@
 
 The user explicitly simplified the original design: operator-executed first deployment, one explained command at a time, using the existing password-authenticated account and existing Docker project layout. No commits until deployment has been tried. Previous custom privileged helper/client and protocol were removed locally before any installation.
 
-Atlante is amd64 with Docker Compose 5.1.0 and Python 3.12.3. The selected project folder is /home/pietroa/server/fabs/containers/sosticero; the user created it. Nginx runs on npm_npm_proxy and the existing certificate covers sosticero.iamfabs.dev. Other services must remain untouched.
+The application server is amd64 with Docker Compose 5.1.0 and Python 3.12.3. The selected project folder is /home/pietroa/server/fabs/containers/sosticero; the user created it. Nginx runs on npm_npm_proxy and the existing certificate covers sosticero.iamfabs.dev. Other services must remain untouched.
 
 ## Goals / Non-Goals
 

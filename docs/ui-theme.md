@@ -24,8 +24,6 @@ Review the seven app screens, dialogs and drawers in both themes, plus system fa
 
 ## Applied release and checks
 
-Deployed to atlante as `incoming-20261102T073316-128644`, snapshot `bb15e64e7e172097ab224b2add0ebf14ae11d51810375fe56077e19f96660c5c`. Deployment verified the production environment, release marker and frontend; independent read-only HTTPS checks also verified both served assets. The isolated testing project was stopped.
-
 Both builds succeeded. Twenty-six existing frontend test files passed. The sidebar harness reproduced exactly the same 21 failing cases against unchanged main.tsx (43/64 passed in both runs); these pre-existing failures were left outside the color change. No backend logic changed.
 
 Reviewed all seven screens in dark/light and at desktop/phone widths, plus the availability modal and candidate drawer. Rendered text measurements passed 4.5:1 after neutralizing filled campus-label text; minimum sampled light chart/timetable text was 4.55:1. Explicit light overrides system dark; system light uses declarations identical to explicit light (checked statically). Navigation boxes matched their baseline dimensions. No unexplained hex/RGB/HSL literals remain in app source outside tokens and the two PDF exporters.

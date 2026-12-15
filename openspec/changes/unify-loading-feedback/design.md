@@ -60,4 +60,4 @@ AttachmentField reports preparation state to entry, permit and Inbox forms, whic
 
 ## Migration Plan
 
-No database migration. Implement and verify using an isolated temporary database and unique compose.testing.yaml project; confirm testing environment, mount, allocated port and red ribbon before mutations. Exercise delayed/out-of-order/failing responses locally. Stop only that project afterward. Deploy the completed feature with ./scripts/deploy.sh and verify release/assets and mount read-only on atlante. Use the documented previous release rollback if necessary; never promote test data. Ask before committing.
+No database migration. Implement and verify using an isolated temporary database and unique compose.testing.yaml project; confirm testing environment, mount, allocated port and red ribbon before mutations. Exercise delayed/out-of-order/failing responses locally. Stop only that project afterward. Deploy the completed feature with ./scripts/deploy.sh and verify release/assets and mount read-only on the application server. Use the documented previous release rollback if necessary; never promote test data. Ask before committing.

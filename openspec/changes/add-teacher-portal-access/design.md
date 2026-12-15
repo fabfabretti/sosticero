@@ -62,7 +62,7 @@ On login show the teacher name, logout, Oggi, previous/next date and a date inpu
 1. Add idempotent explicit initialization of teacher identity tables without altering office account meanings; module import remains inert. Verify old identities, stored operational records and staffing state on isolated fixtures.
 2. Implement and exercise APIs/UI against temporary isolated databases only. Container checks use `compose.testing.yaml`, unique TEST_PROJECT and mktemp TEST_DATA_DIR, verify mounts, allocated localhost port and testing environment/ribbon before mutations.
 3. Document setup, one-time PIN distribution, reset/revocation and the independent teacher URL. No teacher is activated automatically by migration.
-4. After implementation and verification, deploy with `./scripts/deploy.sh`; perform read-only release, health, environment and served-asset checks on atlante, then stop only this work's testing project.
+4. After implementation and verification, deploy with `./scripts/deploy.sh`; perform read-only release, health, environment and served-asset checks on the application server, then stop only this work's testing project.
 5. Teacher tables are additive; roll back code only after verifying office identity/schema compatibility. Do not restore or overwrite authoritative operational data as a routine rollback. Preserve the deployment snapshot for explicit recovery, and keep teacher endpoints unavailable if disabled by rollback.
 
 ## UX correction after first release
