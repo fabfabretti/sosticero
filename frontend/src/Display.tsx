@@ -1,6 +1,6 @@
 import { Loading } from './Loading';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { packRows, romeDay, rotatePages, startDisplay, type DisplayState, type DisplayTeacher } from './display';
+import { packRows, romeDay, rotatePages, startDisplay, updateAge, type DisplayState, type DisplayTeacher } from './display';
 import { entryExitLabel } from './timetables';
 import './display.css';
 
@@ -16,10 +16,10 @@ function TeacherTable({ teachers, indices }: { teachers: DisplayTeacher[]; indic
     <thead><tr><th scope="col">Docente</th>{hours.map(h => <th scope="col" key={h}>{h}<span>ª ora</span></th>)}</tr></thead>
     <tbody>{indices.filter(index => index < teachers.length).map(index => {
       const teacher = teachers[index];
-      return <tr key={index}><th scope="row">{teacher.name}</th>{hours.map(h => {
+      return <tr key={index} className={teacher.slots.some(s => s.new) ? 'display-row-new' : undefined}><th scope="row">{teacher.name}{teacher.slots.some(s => s.new) && <span className="display-new">NUOVO</span>}</th>{hours.map(h => {
         const slots = teacher.slots.filter(s => s.period === h);
-        return <td key={h} className={slots.length ? 'display-assigned' : ''}>{slots.map((slot, i) =>
-          <div className="display-lesson" key={i}><div className="display-slot-heading"><strong>{slot.classe}</strong>{slot.kind && <span className="display-kind" aria-label={`Tipo di supplenza: ${slot.kind}`}>{slot.kind}</span>}</div><span>{slot.room}</span><small className="display-replaced"><span className="display-replaced-label">per</span><span className="display-replaced-names">{slot.replaced.join(' / ')}</span></small></div>)}</td>;
+        return <td key={h} className={[slots.length && 'display-assigned', slots.some(s => s.new) && 'display-changed'].filter(Boolean).join(' ')}>{slots.map((slot, i) =>
+          <div className="display-lesson" key={i}><div className="display-slot-heading"><strong>{slot.classe}</strong>{slot.new && <span className="display-new">NUOVO</span>}{slot.kind && <span className="display-kind" aria-label={`Tipo di supplenza: ${slot.kind}`}>{slot.kind}</span>}</div><span>{slot.room}</span><small className="display-replaced"><span className="display-replaced-label">per</span><span className="display-replaced-names">{slot.replaced.join(' / ')}</span></small></div>)}</td>;
       })}</tr>;
     })}</tbody>
   </table>;
@@ -35,6 +35,7 @@ export function Display({ published = false }: { published?: boolean } = {}) {
   const rotation = useRef({ remaining: 15000 });
   const [ring, setRing] = useState({ remaining: 15000, cycle: 0 });
   const [paused, setPaused] = useState(false), [focused, setFocused] = useState(false);
+  const [manualUntil, setManualUntil] = useState(0), [now, setNow] = useState(Date.now());
   const hideControls = useRef<ReturnType<typeof setTimeout>>(undefined);
   const area = useRef<HTMLDivElement>(null), single = useRef<HTMLDivElement>(null), double = useRef<HTMLDivElement>(null);
   const teachers = state.data?.teachers || noTeachers;
@@ -42,6 +43,7 @@ export function Display({ published = false }: { published?: boolean } = {}) {
 
   useEffect(() => valid ? startDisplay(campus, setState, published) : undefined, [campus, valid, published]);
   useEffect(() => () => clearTimeout(hideControls.current), []);
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   useLayoutEffect(() => {
     if (!area.current || !single.current || !double.current) return;
     let alive = true;
@@ -51,7 +53,7 @@ export function Display({ published = false }: { published?: boolean } = {}) {
       const heights = (element: HTMLDivElement) => Array.from(element.querySelectorAll('tbody tr'), row => Math.ceil(row.getBoundingClientRect().height));
       const header = (element: HTMLDivElement) => Math.ceil(element.querySelector('thead')!.getBoundingClientRect().height) + 2;
       const full = heights(single.current!), half = heights(double.current!);
-      const columns = Math.max(0, ...full) * full.length <= available - header(single.current!) ||
+      const columns = area.current!.clientWidth < 900 || Math.max(0, ...full) * full.length <= available - header(single.current!) ||
         half.some(h => h > available - header(double.current!)) ? 1 : 2;
       const measured = columns === 1 ? full : half;
       const rowHeight = Math.max(0, ...measured);
@@ -67,15 +69,34 @@ export function Display({ published = false }: { published?: boolean } = {}) {
   }, [content, valid, state.error, state.data?.incomplete]);
 
   const pageCount = layout.pages.length;
+  const manual = manualUntil > now;
   useEffect(() => { setPage(old => Math.min(old, Math.max(0, pageCount - 1))); }, [pageCount]);
   useEffect(() => {
-    if (paused || focused) {
+    if (paused || focused || manual) {
+      if (manual) rotation.current.remaining = 15000;
       setRing(old => ({ remaining: rotation.current.remaining, cycle: old.cycle + 1 }));
       return;
     }
     return rotatePages(pageCount, setPage, rotation.current,
       remaining => setRing(old => ({ remaining, cycle: old.cycle + 1 })));
-  }, [pageCount, paused, focused]);
+  }, [pageCount, paused, focused, manual]);
+
+  const move = (direction: number) => {
+    if (pageCount <= 1) return;
+    setPage(old => (old + direction + pageCount) % pageCount);
+    rotation.current.remaining = 15000;
+    const time = Date.now(); setNow(time); setManualUntil(time + 15000);
+  };
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
+      if (pageCount > 1 && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        event.preventDefault(); move(event.key === 'ArrowLeft' ? -1 : 1);
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [pageCount]);
 
   const showControls = () => {
     setControls(true);
@@ -85,11 +106,14 @@ export function Display({ published = false }: { published?: boolean } = {}) {
   const date = new Date(state.day + 'T12:00:00Z').toLocaleDateString('it-IT', {
     timeZone: 'Europe/Rome', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   });
+  const updated = state.data && Date.parse(state.data.updated);
+  const minutes = updated && Number.isFinite(updated) ? Math.max(0, Math.floor((now - updated) / 60000)) : undefined;
   return <main className="display-board" onPointerMove={showControls} onPointerDown={showControls} onKeyDown={showControls}
     onFocus={() => setFocused(true)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
     <header className="display-header"><div><p className="display-eyebrow">Sosticero · Supplenze</p>
       <h1>{valid ? campus === 'centrale' ? 'Centrale' : 'Succursale' : 'Display supplenze'}</h1></div>
-      <div className="display-context"><p>{date}</p>{state.data && <p className="display-updated">Aggiornato alle {timeLabel(state.data.updated)}</p>}</div>
+      {minutes !== undefined && state.data && <p className="display-updated" title={`Aggiornato alle ${timeLabel(state.data.updated)}`}>Ultimo aggiornamento: {updateAge(minutes)}</p>}
+      <div className="display-context"><p>{date}</p></div>
     </header>
     {!valid ? <div className="display-message"><h2>Scegli la sede del monitor</h2><p>Apri uno di questi collegamenti:</p>
       <a href="/display?campus=centrale">Centrale</a><a href="/display?campus=succursale">Succursale</a></div> : <>
@@ -112,16 +136,30 @@ export function Display({ published = false }: { published?: boolean } = {}) {
           <span key={change.classe + change.action}><b>{change.classe}</b> {(entryExitLabel(change.action, change.period) ||
             `${change.action === 'ENTRA' ? 'Entra dopo' : 'Esce prima'} (${change.period}ª ora)`).toLowerCase()}</span>)}
       </section>}
+      {manual && <div className="display-manual" role="status">Rotazione in pausa{!paused && !focused && ` · riprende tra ${Math.max(0, Math.ceil((manualUntil - now) / 1000))} s`}</div>}
+      </div>
+      <div className="display-lower">
+      <section className="display-signature-reminder" role="note">
+        <strong>ATTENZIONE: SISTEMA SPERIMENTALE</strong>
+        <div className="display-note-body"><div className="display-note-about">
+        <p>Stiamo sperimentando un nuovo sistema digitalizzato per la gestione delle supplenze.</p>
+        <p>Questo schermo si aggiorna <b>automaticamente dopo la pubblicazione</b> delle nuove sostituzioni.</p>
+        <p>Il tabellone cartaceo verrà comunque aggiornato <b>entro fine giornata</b>.<br />Grazie per la collaborazione.</p>
+        </div><div className="display-note-actions">
+        <p>Si ricorda di <b>firmare le supplenze svolte</b> sul tabellone cartaceo.</p>
+        <p>Usa le frecce <span className="display-arrow-keys"><kbd>←</kbd><kbd>→</kbd></span> sulla tastiera per sfogliare le pagine.</p>
+        <p>Puoi visitare questa pagina anche dal tuo cellulare, collegandoti a <b>sosticero-dalcero.pages.dev</b>.</p>
+        </div></div>
       {pageCount > 1 && <footer className="display-footer" aria-label={`Pagina ${Math.min(page + 1, pageCount)} di ${pageCount}`}>
         <svg className="display-countdown" viewBox="0 0 40 40" aria-hidden="true">
           <circle className="display-countdown-track" cx="20" cy="20" r="16" />
           <circle key={ring.cycle} className="display-countdown-fill" cx="20" cy="20" r="16" pathLength="100"
-            style={{ strokeDashoffset: ring.remaining / 150, animationDuration: `${ring.remaining}ms`, animationPlayState: paused || focused ? 'paused' : 'running' }} />
+            style={{ strokeDashoffset: ring.remaining / 150, animationDuration: `${ring.remaining}ms`, animationPlayState: paused || focused || manual ? 'paused' : 'running' }} />
         </svg>
-        <span>Pagina <strong>{Math.min(page + 1, pageCount)}</strong> di <strong>{pageCount}</strong>{(paused || focused) && <small>In pausa</small>}</span>
+        <span>Pagina <strong>{Math.min(page + 1, pageCount)}</strong> di <strong>{pageCount}</strong>{manual ? <small>MANUALE</small> : (paused || focused) && <small>In pausa</small>}</span>
       </footer>}
+      </section>
       </div>
-      <div className="display-signature-reminder" role="note">Si ricorda di firmare le supplenze svolte sul tabellone cartaceo.</div>
     </>}
     {pageCount > 1 && <div className={'display-controls' + (controls ? ' is-visible' : '')}>
       <button onFocus={showControls} aria-pressed={paused} onClick={() => setPaused(old => !old)}>{paused ? 'Riprendi pagine' : 'Pausa pagine'}</button>

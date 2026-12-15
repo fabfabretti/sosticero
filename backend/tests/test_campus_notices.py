@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
-from backend import campus_notices, concurrency
+from backend import campus_notices, concurrency, timetables
 from backend.domain import normalize_dataset
 from backend.storage import EMPTY, Store
 from backend.main import create_app
@@ -136,6 +136,26 @@ class NoticeAPI(unittest.TestCase):
         with patch.object(Store, 'read', count_read):
             self.data()
         self.assertEqual(reads.count('timetables'), 1)
+
+    def test_notice_reconciliation_reuses_equivalent_timetable_period(self):
+        self.toggle('communicated').raise_for_status()
+        other_day = '2026-10-19'
+        _, ds, _ = setup_data()
+        with sqlite3.connect(str(Path(self.tmp.name) / 'test.sqlite')) as db:
+            state = json.loads(db.execute("SELECT value FROM documents WHERE key='state'").fetchone()[0])
+            for group in ('abs', 'dis', 'disSites', 'asg'):
+                state[group][other_day] = copy.deepcopy(state[group][DAY])
+            notice = next(iter(campus_notices.groups(ds, state, other_day).values()))
+            for assignment in state['asg'][other_day].values():
+                assignment['campusNotice']['fingerprint'] = notice['fingerprint']
+            db.execute("UPDATE documents SET value=? WHERE key='state'", (json.dumps(state),))
+        baseline = self.data()
+        ref = concurrency.key('abs', DAY, 'absent')
+        with patch.object(timetables, 'dataset', wraps=timetables.dataset) as compute:
+            self.client.post('/api/entries', json=dict(day=DAY, group='abs', id='absent', hours=[3, 4], expected={ref: baseline['concurrency']['records'][ref]})).raise_for_status()
+        self.assertEqual(compute.call_count, 3)
+        self.assertTrue(self.data()['campusNotices']['absent|3|1A']['communicated'])
+        self.assertTrue(self.client.get('/api/day/' + other_day).json()['campusNotices']['absent|3|1A']['communicated'])
 
     def toggle(self, field, value=True, baseline=None):
         tokens = (baseline or self.data())['concurrency']['records']

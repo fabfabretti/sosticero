@@ -33,7 +33,7 @@ Settings SHALL let Centrale store one daily publication time in Europe/Rome. Whe
 - **THEN** the automatic publication runs without waiting for the next day
 
 ### Requirement: Explicit snapshot delivery
-Publication SHALL send the standalone display and both campus snapshots directly from atlante to Cloudflare Pages. Subsequent operational edits SHALL remain unpublished until another explicit publication. An empty day SHALL be publishable. Teacher snapshots and credentials SHALL NOT enter GitHub or build inputs, and public artifacts SHALL contain exactly the existing display information.
+Publication SHALL send the standalone display and both campus snapshots directly from the application server to Cloudflare Pages. Subsequent operational edits SHALL remain unpublished until another explicit publication. An empty day SHALL be publishable. Teacher snapshots and credentials SHALL NOT enter GitHub or build inputs, and public artifacts SHALL contain exactly the existing display information.
 
 #### Scenario: Prepare a correction
 - **WHEN** a saved assignment changes after a successful publication
@@ -55,14 +55,14 @@ Open public displays SHALL check immediately, every 30 seconds and on visibility
 - **AND** unchanged polls do not restart rotation
 
 ### Requirement: Date and failure handling
-Hosted displays SHALL use Europe/Rome for the school date, clear previous-day data at midnight or waking on a new day, and show unavailable until a current-day snapshot exists. Same-day refresh failure SHALL retain the last good data with the existing stale warning. Polling SHALL not depend on atlante being reachable.
+Hosted displays SHALL use Europe/Rome for the school date, clear previous-day data at midnight or waking on a new day, and show unavailable until a current-day snapshot exists. Same-day refresh failure SHALL retain the last good data with the existing stale warning. Polling SHALL not depend on the application server being reachable.
 
 #### Scenario: Midnight without a new publication
 - **WHEN** the school date changes and the hosted snapshot is still yesterday's
 - **THEN** yesterday's assignments are cleared and are not presented as today's
 
-#### Scenario: Atlante is offline
-- **WHEN** atlante is unavailable after a publication
+#### Scenario: The application server is offline
+- **WHEN** the application server is unavailable after a publication
 - **THEN** monitors can still load the hosted current-day snapshot
 
 ### Requirement: Verified publication state

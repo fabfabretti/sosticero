@@ -4,7 +4,7 @@
 
 See proposal.md for motivation. backend/display.py already provides a minimal projection; backend/main.py reads it in a SQLite transaction. Display.tsx and display.ts implement campus selection, layout measurement, 15-second rotation, 30-second polling and Rome midnight handling. The completed add-campus-substitution-display change contains the authoritative unarchived display requirements; main user-auth specs still lack its public exception. Preserve that existing delta rather than duplicating or reverting it.
 
-The runtime image is Python-only. The local .env.cloudflare is ignored by Git and Docker; it is not automatically installed on atlante. Routine deployment refuses unexpected Compose changes and deliberately excludes secrets and operational data.
+The runtime image is Python-only. The local .env.cloudflare is ignored by Git and Docker; it is not automatically installed on the application server. Routine deployment refuses unexpected Compose changes and deliberately excludes secrets and operational data.
 
 ## Goals / Non-Goals
 
@@ -20,7 +20,7 @@ Produce a dedicated static entry using Display.tsx, its CSS and shared display l
 
 ### Two campus files in one Cloudflare site
 
-Keep centrale.json and succursale.json in a private persistent publication directory on atlante, outside source/build inputs. Each campus snapshot has its own Rome day, captured timestamp and opaque snapshot identifier. A release manifest identifies the complete Cloudflare deployment and the expected hash/identifier of each campus file. The public /display reads only its selected campus file. Apply no-store headers to snapshot files, manifest and entry HTML, and no-store/cache-busting fetches; hashed assets can remain cacheable. Keep the common renderer and rotation timer intact.
+Keep centrale.json and succursale.json in a private persistent publication directory on the application server, outside source/build inputs. Each campus snapshot has its own Rome day, captured timestamp and opaque snapshot identifier. A release manifest identifies the complete Cloudflare deployment and the expected hash/identifier of each campus file. The public /display reads only its selected campus file. Apply no-store headers to snapshot files, manifest and entry HTML, and no-store/cache-busting fetches; hashed assets can remain cacheable. Keep the common renderer and rotation timer intact.
 
 A Centrale publication captures only Centrale's current saved projection. Build a candidate release from that new file and Succursale's last verified published file, byte-for-byte; never regenerate the other campus from operational data. A Succursale publication reverses this. Upload the whole static site to the existing sosticero-dalcero project. This follows Cloudflare's whole-site deployment model while preserving independent publication. A campus never yet published has an explicit unavailable sentinel, not a fabricated empty-day snapshot. An actual published empty day remains a valid empty state. Old dates on the other campus remain unchanged and are rejected by that monitor's existing Rome-date check.
 
@@ -40,7 +40,7 @@ Bound request sizes, network deadlines and verification polling. Treat upload ac
 
 ### Configuration and staging
 
-Read account id, API token, project and production branch from server-only environment/configuration. Target sosticero-dalcero, main, https://sosticero-dalcero.pages.dev. Validate configuration without echoing secrets. Store upload bundles in private temporary directories and clean them after resolution; retain durable pending candidates only while needed for crash/uncertainty recovery. Never place snapshots under tracked paths, source archives or image layers. Keep .env.cloudflare outside build context; install its replacement token securely on atlante and explicitly wire server environment. Do not use VITE-prefixed credential variables. Unit/container tests mock uploads and never target the real project.
+Read account id, API token, project and production branch from server-only environment/configuration. Target sosticero-dalcero, main, https://sosticero-dalcero.pages.dev. Validate configuration without echoing secrets. Store upload bundles in private temporary directories and clean them after resolution; retain durable pending candidates only while needed for crash/uncertainty recovery. Never place snapshots under tracked paths, source archives or image layers. Keep .env.cloudflare outside build context; install its replacement token securely on the application server and explicitly wire server environment. Do not use VITE-prefixed credential variables. Unit/container tests mock uploads and never target the real project.
 
 ## Risks / Trade-offs
 

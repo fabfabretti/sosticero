@@ -1,8 +1,10 @@
 # Publish the monitor display
 
-On today's Supplenze screen, Pubblica publishes the logged-in account's campus,
-regardless of the table filter. Centrale and Succursale publish independently to
-one Cloudflare Pages project. Links retain `/display?campus=centrale` and
+On today's Supplenze screen, Pubblica uses the selected table filter: Centrale,
+Succursale or Entrambe. A user must have publication permission for every selected
+campus; Entrambe publishes both in one release and is unavailable without both
+permissions. Publishing one campus preserves the other's last published snapshot.
+Links retain `/display?campus=centrale` and
 `/display?campus=succursale`. Open monitors poll their campus JSON every 30 seconds
 without reloading or resetting rotation. Publication time is the snapshot time.
 
@@ -10,31 +12,11 @@ A campus never published shows unavailable. Yesterday's snapshot is cleared at
 midnight Europe/Rome; publication is manual unless the daily automatic
 publication is configured in Settings. Ordinary edits stay private until a
 publication runs. An actually empty published day shows the normal empty state.
-Atlante can be offline after publication without interrupting the monitors.
+The application server can be offline after publication without interrupting the monitors.
 
 ## Server configuration
 
-Use a Direct Upload project, production branch main. The current project is
-sosticero-dalcero, https://sosticero-dalcero.pages.dev. No Git integration is needed.
-Set these server-side variables in the existing server `.env` (mode 600):
-
-```
-CLOUDFLARE_ACCOUNT_ID=<account id>
-CLOUDFLARE_API_TOKEN=<Account / Cloudflare Pages / Edit token>
-CLOUDFLARE_PAGES_PROJECT=sosticero-dalcero
-CLOUDFLARE_PAGES_BRANCH=main
-```
-
-The local `.env.cloudflare` is a private operator convenience; it is ignored and
-never packaged/deployed automatically. Never use a VITE variable for credentials.
-Replace tokens in server configuration and recreate through the deployment script.
-Do not print Compose's resolved environment or tokens to logs. Review/install
-compose.server.yaml as the server's compose.yaml before deploying when it changes.
-Preserve its existing data mount, resource/security settings and proxy network.
-Then use `./scripts/deploy.sh`; it snapshots operational data and verifies the
-application release. For a preauthenticated SSH master, set
-`SOSTICERO_SSH_CONTROL_PATH=/tmp/sosticero-atlante-publish.sock` when invoking it.
-The script leaves an externally supplied SSH master open.
+Configure a Cloudflare Pages Direct Upload project and provide `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_PAGES_PROJECT` and `CLOUDFLARE_PAGES_BRANCH` in the server environment. Keep credentials private and never expose them through frontend variables or source archives.
 
 ## Automatic daily publication
 
@@ -53,8 +35,9 @@ and publishes the normal empty board on days without substitutions.
 pending attempt with mode 600. It belongs to server operational data/backups,
 never the repository, frontend build or image. The publication lock covers both
 campuses. Concurrent clicks return busy; retry after the running operation ends.
-Each whole-site upload combines the caller's new snapshot with the other campus's
-unchanged committed file. Per-campus snapshot identifiers/timestamps remain stable.
+Each whole-site upload combines the newly captured selected campus snapshots with
+any unselected campus's unchanged committed file. Unselected campus identifiers
+and timestamps remain stable.
 
 An accepted upload is not success until the stable public URL serves the exact
 release manifest and both campus JSON hashes. Upload/verification requests have
@@ -91,6 +74,23 @@ not a service guarantee. Automated tests mock Cloudflare; never configure real
 Cloudflare credentials in compose.testing.yaml or use production for behavioral tests.
 
 ## Monitor presentation
+
+Arrow keys and the previous/next controls navigate pages and temporarily pause
+rotation for 15 seconds. The instructions card identifies the display as
+experimental and gives the phone address and paper-signature reminder.
+
+For each campus, the first publication of a Rome day is the baseline. Later
+publications mark new or changed teacher periods as NUOVO for the rest of that
+day, including for visitors who open the hosted board later. A legacy snapshot
+without markers remains readable and can serve as the same-day baseline. Removed
+assignments do not produce a separate notice. The live display does not claim
+that unpublished changes were published.
+
+The usability update was deployed as `incoming-20261214T081724-56585`, source
+snapshot `ebb5528f2fa495f48670eee6c1df38a3afd74d7008a2b56259c2363d66cc2837`.
+The application deployment does not itself publish teacher snapshots: the next
+authorized manual or scheduled publication updates the hosted shell. Already
+open hosted displays need one reload to pick up that shell.
 
 The shared display shows a larger page indicator at the bottom right, with a
 15-second filling ring synchronized with rotation and pause/resume. Page changes

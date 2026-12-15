@@ -1179,7 +1179,7 @@ function Supplenze() {
           </p>
           {data?.timetable && <p className="sub">Orario: {data.timetable.effective ? `dal ${italianDate(data.timetable.effective)}` : 'versione iniziale'}</p>}
             </div>
-            {account && <Publication day={day} campuses={account.campuses} disabled={busy || !ready || loadedDay !== day} />}
+            {account && <Publication day={day} campuses={account.campuses} selection={filter} disabled={busy || !ready || loadedDay !== day} />}
           </div>
           {data?.references?.map((r, n) => <p role="alert" key={`reference-${n}`}>{r.id}: {r.message}</p>)}
           {data?.issues.map((i) => (

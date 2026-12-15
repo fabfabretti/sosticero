@@ -16,7 +16,7 @@ function board(data) {
   }).outputText, { exports, Date, URLSearchParams, window: { location: { search: '?campus=centrale' } }, require: id => {
     if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx };
     if (id === './timetables') return times;
-    if (id === './display') return { romeDay: () => '2026-10-28' };
+    if (id === './display') return { romeDay: () => '2026-10-28', updateAge: minutes => minutes === 0 ? 'ora' : `${minutes} minuti fa` };
     if (id === 'react') return { useEffect() {}, useLayoutEffect() {}, useRef: () => ({ current: null }),
       useState: initial => [stateIndex < states.length ? states[stateIndex++] : (stateIndex++, initial), () => {}] };
     return {};
@@ -64,7 +64,7 @@ test('a shorter refreshed dataset renders safely before measured pagination catc
   const table = exports.TeacherTable({ teachers, indices: [0, 1, 59, 89] });
   const rows = table.props.children[2].props.children;
   assert.equal(rows.length, 1);
-  assert.equal(rows[0].props.children[0].props.children, 'Still assigned');
+  assert.equal(rows[0].props.children[0].props.children[0], 'Still assigned');
   assert.equal(exports.TeacherTable({ teachers: [], indices: [0, 59] }).props.children[2].props.children.length, 0);
 });
 
@@ -115,6 +115,15 @@ test('whole measured rows pack at exact boundaries without lost or duplicate tea
   assert.equal(h.packRows([101], 100, 2), undefined);
   assert.equal(h.packRows([40], 0, 2), undefined);
   assert.deepEqual(JSON.parse(JSON.stringify(h.packRows([50, 50], 100, 1))), [[[0, 1]]]);
+});
+
+test('update age switches from minutes to hours at 60 minutes', () => {
+  const h = harness();
+  assert.equal(h.updateAge(0), 'ora');
+  assert.equal(h.updateAge(1), '1 minuto fa');
+  assert.equal(h.updateAge(59), '59 minuti fa');
+  assert.equal(h.updateAge(60), '1 ora fa');
+  assert.equal(h.updateAge(320), '5 ore fa');
 });
 
 test('school date and next midnight respect Rome and both DST transitions', () => {
@@ -239,7 +248,7 @@ test('countdown pauses with the remaining time and resumes in sync with page rot
 
 test('display includes the paper signature reminder', () => {
   const view = board({ teachers: [], changes: [], updated: '2026-10-28T08:00:00Z' });
-  assert.match(view.text, /Si ricorda di firmare le supplenze svolte sul tabellone cartaceo/);
+  assert.match(view.text, /Si ricorda di\s+firmare le supplenze svolte\s+sul tabellone cartaceo/);
   assert.ok(view.nodes.some(n => n.props?.role === 'note'));
 });
 
@@ -247,4 +256,14 @@ test('display includes the paper signature reminder', () => {
 test('assignment kind is readable inside its slot, with older snapshots still supported', () => {
   const view = board({ teachers: [{ name: 'Rossi', slots: [{ period: 2, classe: '1A', room: 'A1', kind: 'POT', replaced: ['Bianchi'] }] }], changes: [], updated: '2026-10-28T08:00:00Z' });
   assert.ok(view.nodes.some(n => n.props?.className === 'display-kind' && n.props.children === 'POT'));
+});
+
+test('new assignments mark the teacher and lesson while old snapshots remain unmarked', () => {
+  const data = { teachers: [{ name: 'Rossi', slots: [{ period: 2, classe: '1A', room: 'A1', replaced: [], new: true }] }], changes: [], updated: new Date().toISOString() };
+  const view = board(data);
+  assert.equal(view.nodes.filter(n => n.props?.className === 'display-new').length, 6);
+  assert.match(view.text, /Ultimo aggiornamento:.*ora/);
+  assert.equal(board({ ...data, updated: 'invalid', teachers: [] }).nodes.filter(n => n.props?.className === 'display-updated').length, 0);
+  delete data.teachers[0].slots[0].new;
+  assert.equal(board(data).nodes.filter(n => n.props?.className === 'display-new').length, 0);
 });

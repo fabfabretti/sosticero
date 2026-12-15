@@ -51,6 +51,20 @@ test('occupied candidates require confirmation and hard blocked buttons stay dis
   }
 });
 
+test('paid reception warning uses the paid group and normal assignment action', () => {
+  const assigned = []; let confirmations = 0;
+  const c = component('src/CandidateDrawer.tsx', () => { confirmations++; return true; });
+  const nodes = c.render({ open: { h: 4, c: '1A', ids: [] }, name: x => x, busy: false, onClose() {}, onAssign: (...args) => assigned.push(args), cands: [
+    { id: 't', name: 'Teacher', ty: 'PAID', typeLabel: 'A pagamento · A ricevimento', exceptional: false, why: '', total: 0, today: 0 },
+  ] });
+  assert.ok(nodes.some(n => n.type === 'h3' && n.props.children === 'Disponibile a pagamento'));
+  assert.ok(nodes.some(n => n.props.className?.startsWith('type-chip ') && n.props.children[0] === 'A pagamento · A ricevimento'));
+  assert.ok(!nodes.some(n => n.props.className === 'exception-action'));
+  nodes.find(n => n.type === 'button' && n.props.className?.includes('c1')).props.onClick();
+  assert.deepEqual(assigned, [['t', false, 'PAID']]);
+  assert.equal(confirmations, 0);
+});
+
 
 test('RP groups retain server ordering, badges, explanations and blocked transfer state', () => {
   const c = component('src/CandidateDrawer.tsx'); const assigned = [];
@@ -65,6 +79,16 @@ test('RP groups retain server ordering, badges, explanations and blocked transfe
   buttons[0].props.onClick(); assert.deepEqual(assigned, ['good']);
   assert.equal(nodes.filter(n => n.type === 'h3').map(n => n.props.children).join('|'), 'Recuperi permesso · ore favorevoli|Solo in caso di necessità|Altri recuperi permesso');
   assert.ok(nodes.some(n => n.props.className === 'type-chip type-rp'));
+});
+
+test('prioritized articulation merges keep confirmation without an exceptional section heading', () => {
+  const c = component('src/CandidateDrawer.tsx');
+  const nodes = c.render({ open: { h: 4, c: '1A', ids: [] }, name: x => x, busy: false, onClose() {}, onAssign() {}, cands: [
+    { id: 'merge', name: 'Merge', ty: 'CG', tier: 1, exceptional: true, why: '' },
+    { id: 'busy', name: 'Busy', ty: 'TC', tier: 9, exceptional: true, why: '' },
+  ] });
+  assert.equal(nodes.filter(n => n.type === 'h3' && n.props.children === 'Solo in caso di necessità').length, 1);
+  assert.equal(nodes.filter(n => n.props.className === 'exception-action').length, 2);
 });
 
 test('availability chips show the campus using the POT pattern', () => {

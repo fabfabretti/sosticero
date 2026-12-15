@@ -290,12 +290,13 @@ def create_app(path=None, seed=None):
     def save_state(db, ds, state, days, revalidate=False, *, history=None):
         if history is None:
             history = read_history(db)
+        resolve = timetables.resolver(history) if history else None
         for day in state['asg']:
             if not any('campusNotice' in assignment for assignment in state['asg'][day].values()):
                 continue
-            campus_notices.reconcile(timetables.dataset(history, day) if history else ds, state, day)
+            campus_notices.reconcile(resolve(day) if resolve else ds, state, day)
         facts = store.read(db, 'statistics', statistics.empty())
-        store.write(db, 'statistics', timetables.sync(history, state, facts, days, revalidate=revalidate))
+        store.write(db, 'statistics', timetables.sync(history, state, facts, days, revalidate=revalidate, resolve=resolve))
         store.write(db, 'state', state)
         attachments.prune(db, state)
 
@@ -439,7 +440,7 @@ def create_app(path=None, seed=None):
         for item in problems:
             item['context'] = timetables.conflict_context(history, d, item['key'], state['asg'][d][item['key']]) or timetables.context(history, state, d, item['key'], facts)
         selected = timetables.version(history, d)
-        return dict(groupReviews=student_groups.reviews(ds, state, d), campusNotices=campus_notices.groups(ds, state, d), continuousAbsences=appointments.derived(ds, d), effectiveAbsences=absences(state, d, ds), concurrency=concurrency.snapshot(state, ds, d), dataset=display, state=state, rows=rs, issues=problems, references=timetables.reference_issues(history, state, d),
+        return dict(groupReviews=student_groups.reviews(ds, state, d), campusNotices=campus_notices.groups(ds, state, d), continuousAbsences=appointments.derived(ds, d), effectiveAbsences=absences(state, d, ds), concurrency=concurrency.snapshot(state, ds, d), dataset=display, state=state, rows=rs, issues=problems, references=timetables.reference_issues(history, state, d, active=ds),
                     recoveryRequests=recovery.request_details(state, d),
                     timetable=dict(id=selected['id'], effective=selected['effective']), autoDis={d: auto_availability(ds, state, d)})
 
@@ -501,8 +502,9 @@ def create_app(path=None, seed=None):
     @app.post('/api/publication', status_code=202)
     def publish_display(request: Request, data: dict):
         campus = data.get('campus')
-        if set(data) - {'day', 'campus'} or campus not in request.state.account['campuses']:
-            raise HTTPException(403, 'Puoi pubblicare soltanto la tua sede.')
+        targets = ('centrale', 'succursale') if campus == 'all' else (campus,)
+        if set(data) - {'day', 'campus'} or not all(target in request.state.account['campuses'] for target in targets):
+            raise HTTPException(403, 'Puoi pubblicare soltanto le sedi autorizzate.')
         day = data.get('day')
         if day != datetime.now(ZoneInfo('Europe/Rome')).date().isoformat():
             raise HTTPException(422, 'Puoi pubblicare soltanto le supplenze di oggi.')

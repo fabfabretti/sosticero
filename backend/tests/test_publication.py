@@ -104,6 +104,30 @@ class PublisherTest(unittest.TestCase):
         self.assertEqual(committed['centrale']['publication'], committed['succursale']['publication'])
         self.assertEqual(self.publisher.cloud.upload.call_count, 1)
 
+    def test_manual_both_campuses_use_one_release(self):
+        self.publish('all')
+        committed = self.publisher.read()['committed']
+        self.assertEqual(self.captured, ['centrale', 'succursale'])
+        self.assertEqual(committed['centrale']['publication'], committed['succursale']['publication'])
+        self.assertEqual(self.publisher.cloud.upload.call_count, 1)
+
+    def test_change_markers_commit_only_after_verified_publication(self):
+        room = ['A']
+        self.publisher.capture = lambda day, campus: dict(day=day, campus=campus, updated=day+'T09:00:00+01:00', teachers=[dict(name='Rossi', slots=[dict(period=1, classe='1A', room=room[0], replaced=[])])], changes=[], incomplete=False)
+        self.publish('centrale', auto=True)
+        other = self.publisher.read()['committed']['succursale']
+        room[0] = 'B'
+        self.publisher.cloud.upload.side_effect = UploadError('offline')
+        self.publish('centrale')
+        self.assertEqual(self.publisher.read()['committed']['centrale']['teachers'][0]['slots'][0]['room'], 'A')
+        self.publisher.cloud.upload.side_effect = lambda files, release, activate: (activate(), 'deployment')[1]
+        self.publish('centrale')
+        state = self.publisher.read()['committed']
+        self.assertTrue(state['centrale']['teachers'][0]['slots'][0]['new'])
+        self.assertEqual(state['succursale'], other)
+        self.publish('centrale')
+        self.assertTrue(self.publisher.read()['committed']['centrale']['teachers'][0]['slots'][0]['new'])
+
     def test_auto_due_after_configured_time_until_both_campuses_are_fresh(self):
         self.publisher.schedule = lambda: '08:00'
         at = lambda h, m: datetime.fromisoformat(f'{DAY}T{h:02d}:{m:02d}:00').replace(tzinfo=ZoneInfo('Europe/Rome'))
@@ -154,6 +178,18 @@ class PublicationApiTest(unittest.TestCase):
         self.app.state.publisher.cloud.token=''
         response=self.central.post('/api/publication',json={'day':DAY,'campus':'centrale'})
         self.assertEqual(response.status_code,503)
+
+    def test_both_campuses_require_both_permissions(self):
+        with patch.object(self.app.state.publisher, 'start') as start:
+            self.assertEqual(self.central.post('/api/publication', json={'day': DAY, 'campus': 'all'}).status_code, 403)
+            self.assertEqual(self.branch.post('/api/publication', json={'day': DAY, 'campus': 'all'}).status_code, 403)
+            self.assertEqual(start.call_count, 0)
+            identities = self.app.state.identities
+            account = next(a for a in identities.list() if a['username'] == 'test-centrale')
+            identities.update(account['id'], {'revision': account['revision'], 'campuses': ['centrale', 'succursale']})
+            response = self.central.post('/api/publication', json={'day': DAY, 'campus': 'all'})
+            self.assertEqual(response.status_code, 202, response.text)
+            start.assert_called_once_with(DAY, 'all')
 
     def test_schedule_read_shared_and_written_only_by_centrale(self):
         self.assertEqual(self.central.get('/api/publication/schedule').json(), {'time': ''})

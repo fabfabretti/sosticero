@@ -1,7 +1,14 @@
-export type DisplayTeacher = { name: string; slots: { period: number; classe: string; room: string; kind?: string; replaced: string[] }[] };
+export type DisplayTeacher = { name: string; slots: { period: number; classe: string; room: string; kind?: string; replaced: string[]; new?: boolean }[] };
 export type ScheduleChange = { classe: string; action: 'ENTRA' | 'ESCE'; period: number };
 export type DisplayData = { day: string; campus: string; updated: string; teachers: DisplayTeacher[]; changes: ScheduleChange[]; incomplete: boolean };
 export type DisplayState = { day: string; data?: DisplayData; error: boolean };
+
+export function updateAge(minutes: number) {
+  if (minutes === 0) return 'ora';
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? 'minuto' : 'minuti'} fa`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours} ${hours === 1 ? 'ora' : 'ore'} fa`;
+}
 
 export const romeDay = (date = new Date()) => new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit',

@@ -7,3 +7,11 @@ On a temporary SQLite online backup of the isolated production-data copy, 24 Dec
 The affected backend suite passed 99 tests, and an additional test confirmed one timetable-history read per save and refresh. The isolated Compose project was rebuilt with a unique data directory and port; its mount, testing endpoint and red testing ribbon were verified, then the project was stopped. The saved isolated database copy is excluded from the build context.
 
 Deployed as `incoming-20261202T171338-67004`. The deployment script verified the recovery snapshot, running image, HTTPS production environment, source marker and frontend. No production behavioral writes were used.
+
+## Reuse across historical notice checks
+
+The existing date-boundary-aware timetable resolver is now shared by historical notice reconciliation and statistics synchronization within a single save. All saved notices, including unrelated stale notices, remain checked. The day refresh reuses its already-resolved timetable for reference checks. Against the isolated copy, cached and independently computed datasets matched on all 54 assignment dates. In a separate three-sample run, each save/removal used 8 document reads and 5 dataset constructions; median save was 642 ms and refresh 472 ms. Measurements are indicative, not a production latency guarantee.
+
+The affected 93-test regression suite passed after correcting a test-code error in the first run. The isolated test project was rebuilt and its mount, testing endpoint and red ribbon verified, then stopped.
+
+Deployed as `incoming-20261202T185344-86923`. The deployment script verified the recovery snapshot, running image, HTTPS production environment, source marker and frontend. No production behavioral writes were used.

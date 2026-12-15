@@ -257,6 +257,8 @@ def rank_candidate(candidate, row):
     ty = candidate['ty']
     if ty == 'UNCOVERED':
         return CandidateTier.UNCOVERED
+    if candidate.get('mergePriority'):
+        return CandidateTier.COMPRESENZA
     if candidate.get('exceptional'):
         return CandidateTier.EXCEPTIONAL
     if ty in ('C', 'CP', 'CA', 'CG'):
@@ -314,6 +316,8 @@ def eligibility(ds, state, day, row, teacher, policies=None):
     same_site = bool(l and l.get('site') and l['site'] == row['sede'])
     row_scope = set(row.get('groups', [row['c']]))
     unresolved_compresenza = bool(row.get('unresolved') and parent and l and parent in l['classes'] and same_site)
+    uncertain_support = bool(parent and l and parent in l['classes'] and same_site and teacher['role'] == 'sostegno'
+                             and (candidate_scope is None or row.get('unresolved')))
     same_class_activity = bool(class_commitment(l) and l['site'] and l['site'] == row['sede'] and same_room and ((not row.get('parent') and row['c'] in l['classes']) or (candidate_scope is not None and row_scope <= candidate_scope)))
     if (manual or released) and not disabled:
         ty, keys = 'D', ['derived:available']
@@ -323,8 +327,8 @@ def eligibility(ds, state, day, row, teacher, policies=None):
     elif l and activity_codes(l):
         ty = min(activity_codes(l), key=lambda code: (code not in ('DIS', 'UTC', 'UTS'), code))
         keys = ['code:' + code for code in activity_codes(l)]
-    elif unresolved_compresenza:
-        ty, keys = 'C', ['derived:itp']
+    elif uncertain_support or unresolved_compresenza:
+        ty, keys = 'C', ['derived:co-support' if uncertain_support else 'derived:itp']
     elif candidate_scope is not None and candidate_scope.isdisjoint(row_scope) and candidate_scope and same_site:
         ty, keys = 'CG', ['derived:articulation']
     elif l and (((not row.get('parent')) and row['c'] in l['classes']) or (candidate_scope is not None and row_scope <= candidate_scope)) and same_site and same_room:
@@ -361,9 +365,11 @@ def eligibility(ds, state, day, row, teacher, policies=None):
     label = ' / '.join(p['label'] for p in policy) or LABELS.get(ty, ty)
     if ty == 'CG':
         names = [g['name'] for g in ds.get('articulations', {}).get('groups', []) if g['id'] in candidate_scope]
-        label = 'Compresenza articolazione · ' + parent + ' [' + ', '.join(sorted(names)) + ']'
+        label = 'Compresenza - unisci articolazioni · ' + parent + ' [' + ', '.join(sorted(names)) + ']'
     if ty in ('CP', 'CA'):
         label = LABELS[ty]
+    elif uncertain_support:
+        label = 'Compresenza sostegno · articolazione da verificare'
     elif unresolved_compresenza:
         label = LABELS['C']
     elif same_class_activity:
@@ -377,7 +383,8 @@ def eligibility(ds, state, day, row, teacher, policies=None):
         label += ' · Ricevimento'
         loc = loc or reception['site']
     return dict(id=i, name=teacher['name'], ty=ty, loc=loc, why=why, tag=why or ('Occupato · ' if exceptional else '') + label,
-                typeLabel=label, color=policy[0]['color'] if policy else None, exceptional=exceptional)
+                typeLabel=label, color=policy[0]['color'] if policy else None, exceptional=exceptional,
+                mergePriority=bool(ty == 'CG' and not disabled and not reception))
 
 
 def rp_context(ds, state, day, row, teacher, details=False):

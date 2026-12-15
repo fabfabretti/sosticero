@@ -80,9 +80,9 @@ def resolver(history):
     return resolve
 
 
-def sync(history, state, facts, days=None, reconstructed=False, revalidate=False):
+def sync(history, state, facts, days=None, reconstructed=False, revalidate=False, *, resolve=None):
     result = deepcopy(facts)
-    resolve = resolver(history)
+    resolve = resolve or resolver(history)
     for day in days if days is not None else dates(state, facts):
         result = statistics.sync(resolve(day), state, result, [day], reconstructed=reconstructed, revalidate=revalidate)
     return result
@@ -122,8 +122,9 @@ def conflict_context(history, day, key, assignment):
     return None
 
 
-def reference_issues(history, state, day):
-    active = dataset(history, day)
+def reference_issues(history, state, day, *, active=None):
+    if active is None:
+        active = dataset(history, day)
     messages = []
     for group in ('abs', 'permessi', 'dis', 'cf'):
         for identifier in state[group].get(day, {}):

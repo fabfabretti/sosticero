@@ -2,7 +2,7 @@
 
 ## Why
 
-Saving an absence currently resolves the timetable for every date with assignments to reconcile campus notices. On atlante this historical sweep took approximately 2.2 seconds in a read-only in-memory measurement, although only six of 54 dates had saved notices. The cost grows with accumulated history.
+Saving an absence currently resolves the timetable for every date with assignments to reconcile campus notices. On the application server this historical sweep took approximately 2.2 seconds in a read-only in-memory measurement, although only six of 54 dates had saved notices. The cost grows with accumulated history.
 
 ## What Changes
 

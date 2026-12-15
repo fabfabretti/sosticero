@@ -94,7 +94,7 @@ class ArticulationsTest(unittest.TestCase):
         self.assertEqual([(r['h'], r['label']) for r in actual], [(6, '1CE [tedesco]'), (7, '1CE [tedesco]')])
 
     def test_other_group_candidate_and_group_release(self):
-        raw = {'docenti': [{'id': 'teacher', 'nome_originale': 'German'}, {'id': 'french', 'nome_originale': 'French'}],
+        raw = {'docenti': [{'id': 'teacher', 'nome_originale': 'German'}, {'id': 'french', 'nome_originale': 'French'}, {'id': 'available', 'nome_originale': 'Available'}],
                'orario': [{'docente': 'teacher', 'giorno': 'mar', 'ora': 7, 'classi': ['1CE'], 'sede': 'centrale', 'aula': 'A1'},
                           {'docente': 'french', 'giorno': 'mar', 'ora': 7, 'classi': ['1CE'], 'sede': 'centrale', 'aula': 'A2'}]}
         ds = normalize_dataset(raw)
@@ -108,6 +108,18 @@ class ArticulationsTest(unittest.TestCase):
         candidate = eligibility(ds, state, '2026-11-10', row, ds['teachers']['french'])
         self.assertEqual(candidate['ty'], 'CG')
         self.assertIn('francese', candidate['typeLabel'])
+        self.assertIn('unisci articolazioni', candidate['typeLabel'])
+        from backend.hour_types import merge_types
+        policies = merge_types(ds, {})
+        state['dis'] = {'2026-11-10': {'available': [7]}}
+        state['disSites'] = {'2026-11-10': {'available': 'centrale'}}
+        ordered = candidates(ds, state, '2026-11-10', row, policies)
+        merge = next(c for c in ordered if c['id'] == 'french')
+        self.assertTrue(merge['exceptional'])
+        self.assertLess(ordered.index(merge), next(i for i, c in enumerate(ordered) if c['id'] == 'available'))
+        with self.assertRaisesRegex(ValueError, 'conferma'):
+            validate_assignment(ds, state, '2026-11-10', row['k'], 'french', policies)
+        self.assertEqual(validate_assignment(ds, state, '2026-11-10', row['k'], 'french', policies, exceptional=True)['t'], 'CG')
         state['abs']['2026-11-10']['french'] = [7]
         self.assertEqual(eligibility(ds, state, '2026-11-10', row, ds['teachers']['french'])['why'], 'Assente')
         del state['abs']['2026-11-10']['french']
@@ -117,6 +129,29 @@ class ArticulationsTest(unittest.TestCase):
         state['cf'] = {'2026-11-10': {'fr': [7]}}
         self.assertIn(7, auto_availability(ds, state, '2026-11-10')['french'])
         self.assertEqual(eligibility(ds, state, '2026-11-10', row, ds['teachers']['french'])['ty'], 'D')
+
+    def test_unknown_support_is_available_with_a_warning(self):
+        raw = {'docenti': [{'id': 'teacher', 'nome_originale': 'German'},
+                           {'id': 'support', 'nome_originale': 'Support', 'ruolo': 'sostegno'}],
+               'orario': [{'docente': i, 'giorno': 'mar', 'ora': 7, 'classi': ['1CE'], 'sede': 'centrale'}
+                          for i in ('teacher', 'support')]}
+        ds = normalize_dataset(raw)
+        doc = self.fixture()
+        doc['scopes'][0]['basis'] = copy.deepcopy(ds['lessons']['teacher|mar|7'])
+        doc['scopes'].append({'class': '1CE', 'slot': 'support|mar|7', 'groups': None,
+                              'start': '2026-11-06', 'end': None, 'basis': copy.deepcopy(ds['lessons']['support|mar|7'])})
+        ds['articulations'] = articulations.resolve(doc, ds, '2026-11-10')
+        state = copy.deepcopy(EMPTY)
+        state['abs'] = {'2026-11-10': {'teacher': [7]}}
+        row = rows(ds, state, '2026-11-10')[0]
+        from backend.hour_types import merge_types
+        policies = merge_types(ds, {})
+        policies['derived:support']['visible'] = False
+        candidate = next(c for c in candidates(ds, state, '2026-11-10', row, policies) if c['id'] == 'support')
+        self.assertIn('articolazione da verificare', candidate['typeLabel'])
+        self.assertEqual(validate_assignment(ds, state, '2026-11-10', row['k'], 'support', policies)['t'], 'C')
+        state['abs']['2026-11-10']['support'] = [7]
+        self.assertEqual(eligibility(ds, state, '2026-11-10', row, ds['teachers']['support'], policies)['why'], 'Assente')
 
     def test_whole_class_and_unknown_scope_do_not_claim_group_compresence(self):
         raw = {'docenti': [{'id': 'teacher', 'nome_originale': 'Whole'}, {'id': 'french', 'nome_originale': 'French'}, {'id': 'german', 'nome_originale': 'German'}],

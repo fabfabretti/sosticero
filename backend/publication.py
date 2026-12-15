@@ -22,6 +22,27 @@ def encoded(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode()
 
 
+def mark_changes(snapshot, previous):
+    if snapshot.get('day') != previous.get('day') or previous.get('unavailable'):
+        return snapshot
+    old = {}
+    for teacher in previous.get('teachers', []):
+        for slot in teacher.get('slots', []):
+            old.setdefault((teacher['name'], slot['period']), []).append(slot)
+    current = {}
+    for teacher in snapshot.get('teachers', []):
+        for slot in teacher.get('slots', []):
+            current.setdefault((teacher['name'], slot['period']), []).append(slot)
+    def values(slots):
+        return sorted(encoded({k: v for k, v in slot.items() if k != 'new'}) for slot in slots)
+    for key, slots in current.items():
+        prior = old.get(key, [])
+        if values(slots) != values(prior) or any(slot.get('new') for slot in prior):
+            for slot in slots:
+                slot['new'] = True
+    return snapshot
+
+
 class Publisher:
     def __init__(self, root, shell, capture, schedule=None):
         self.root, self.shell, self.capture = Path(root), Path(shell), capture
@@ -112,7 +133,7 @@ class Publisher:
             if fd is not None: self.unlock(fd)
 
     def start(self, day, campus, auto=False):
-        if campus not in CAMPUSES: raise HTTPException(403, 'Sede non autorizzata.')
+        if campus not in (*CAMPUSES, 'all'): raise HTTPException(403, 'Sede non autorizzata.')
         if not self.cloud.configured or not (self.shell / 'publication.html').is_file():
             raise HTTPException(503, 'Pubblicazione non configurata sul server.')
         fd = self.lock()
@@ -124,8 +145,8 @@ class Publisher:
                 raise HTTPException(409, 'Esito precedente da verificare. Attendi e aggiorna lo stato.')
             release = uuid4().hex
             snapshots = dict(state['committed'])
-            for target in CAMPUSES if auto else (campus,):
-                snapshot = self.capture(day, target)
+            for target in CAMPUSES if auto or campus == 'all' else (campus,):
+                snapshot = mark_changes(self.capture(day, target), state['committed'][target])
                 snapshot['publication'] = release
                 snapshots[target] = snapshot
             state['pending'] = dict(release=release, snapshots=snapshots, campus=campus, phase='prepared')
