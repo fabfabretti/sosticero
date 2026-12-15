@@ -171,10 +171,28 @@ class PaidTest(RecoveryTest):
         state['asg'] = {}
         ds['lessons'].pop('rp|lun|2')
         ds['receptions'] = [dict(teacher='rp', day='lun', hour=2, site='centrale')]
-        self.assertTrue(paid.slot(ds, state, DAY, 2, 'rp', exceptional=True)['exceptional'])
-        ds['receptions'] = []
+        self.assertFalse(paid.slot(ds, state, DAY, 2, 'rp', exceptional=True)['exceptional'])
         ds['studentGroups'] = [dict(teacher='rp', day='lun', hour=2, start=DAY, end=None, site='centrale')]
         self.assertTrue(paid.slot(ds, state, DAY, 2, 'rp', exceptional=True)['exceptional'])
+        c = paid.candidate(ds, state, DAY, dict(h=2, sede='centrale', ids=['absent'], k='absent|2|1A'), ds['teachers']['rp'])
+        self.assertIn('A ricevimento', c['typeLabel'])
+        self.assertTrue(c['exceptional'])
+
+    def test_paid_reception_is_warned_and_remains_assignable(self):
+        from backend.tests.test_receptions import spreadsheet
+        self.declare(hours=[4]).raise_for_status()
+        body = dict(file=spreadsheet(), effective=DAY, choices={})
+        preview = self.client.post('/api/receptions/preview', json=body).json()
+        self.client.post('/api/receptions', json=dict(body, token=preview['token'], confirm=True)).raise_for_status()
+        candidate = next(c for c in self.cs(4) if c['id'] == 'rp' and c['ty'] == 'PAID')
+        self.assertFalse(candidate['exceptional'])
+        self.assertIn('A ricevimento', candidate['typeLabel'])
+        available = self.client.get('/api/availability', params=dict(day=DAY, hour=4, campus='centrale')).json()
+        self.assertTrue(any(c['id'] == 'rp' and c['ty'] == 'PAID' and 'A ricevimento' in c['typeLabel'] for c in available))
+        self.choice('PAID', h=4).raise_for_status()
+        self.assertFalse(self.client.get('/api/day/' + DAY).json()['issues'])
+        self.choice('PAID', h=4).raise_for_status()
+        self.assertNotIn('exceptional', self.client.get('/api/export').json()['asg'][DAY]['absent|4|1A'])
 
     def test_free_day_unknown_campus_and_travel(self):
         ds = normalize_dataset(fixture()); state = copy.deepcopy(EMPTY)
@@ -232,7 +250,8 @@ class PaidTest(RecoveryTest):
         state = copy.deepcopy(EMPTY); state['paidAvailability'] = {'0': {'rp': [1, 4]}}
         paid.migrate(state['paidAvailability'])
         ds['receptions'] = [dict(teacher='rp', day='lun', hour=4, site='centrale')]
-        self.assertEqual(paid.slot(ds, state, DAY, 4, 'rp')['why'], 'Impegnato nell’orario')
+        self.assertTrue(paid.slot(ds, state, DAY, 4, 'rp')['reception'])
+        self.assertFalse(paid.slot(ds, state, DAY, 4, 'rp')['why'])
         ds['teachers']['rp']['retired'] = True
         self.assertEqual(paid.slot(ds, state, DAY, 1, 'rp')['sites'], [])
 

@@ -65,7 +65,8 @@ def slot(ds, state, day, hour, teacher, key='', declared=True, exceptional=False
         return dict(sites=[], uncertain=False, why='Docente non attivo')
     if declared and hour not in hours(state, date.fromisoformat(day).weekday(), teacher):
         return dict(sites=[], uncertain=False, why='Disponibilità a pagamento non dichiarata')
-    occupied = bool(lesson(ds, teacher, day, hour) or student_groups.at(ds, teacher, day, hour) or at(ds, teacher, day, hour))
+    reception = bool(at(ds, teacher, day, hour))
+    occupied = bool(lesson(ds, teacher, day, hour) or student_groups.at(ds, teacher, day, hour))
     if occupied and not exceptional:
         return dict(sites=[], uncertain=False, why='Impegnato nell’orario')
     why = ('Assente' if hour in absences(state, day, ds).get(teacher, []) else
@@ -79,7 +80,7 @@ def slot(ds, state, day, hour, teacher, key='', declared=True, exceptional=False
         if not blocked:
             sites.append(site)
             uncertain = uncertain or unknown
-    return dict(sites=sites, uncertain=uncertain, why='' if sites else 'Cambio sede senza intervallo', exceptional=occupied)
+    return dict(sites=sites, uncertain=uncertain, why='' if sites else 'Cambio sede senza intervallo', exceptional=occupied, reception=reception)
 
 
 def candidate(ds, state, day, row, teacher):
@@ -91,7 +92,7 @@ def candidate(ds, state, day, row, teacher):
     count = totals(state)[i]
     return dict(id=i, name=teacher['name'], ty='PAID', loc=info['sites'][0] if len(info['sites']) == 1 else None,
                 why=why, tag=why or ('Occupato · Impegnato nell’orario' if info.get('exceptional') else 'Sede da verificare' if info['uncertain'] else ' / '.join(info['sites'])),
-                typeLabel='A pagamento' + (' · Impegnato nell’orario' if info.get('exceptional') else ''),
+                typeLabel='A pagamento' + (' · Impegnato nell’orario' if info.get('exceptional') else '') + (' · A ricevimento' if info.get('reception') else ''),
                 exceptional=info.get('exceptional', False), paidCount=count, sites=info['sites'], uncertain=info['uncertain'])
 
 
