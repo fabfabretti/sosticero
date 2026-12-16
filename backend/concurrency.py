@@ -32,7 +32,7 @@ def snapshot(state, ds=None, day=None):
         for identifier, value in entries.items():
             records[key('paidAvailability', weekday, identifier)] = digest(value)
     for identifier, value in state['manualPermits'].items():
-        records[key('manualPermits', '', identifier)] = digest([value, state['manualPermitNotes'].get(identifier)])
+        records[key('manualPermits', '', identifier)] = digest([value, state['manualPermitNotes'].get(identifier), state.get('manualPermitCreators', {}).get(identifier)])
     if ds is not None:
         current_rows = {r['k']: r for r in rows(ds, state, day)}
         from . import campus_notices

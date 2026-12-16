@@ -14,18 +14,24 @@ test('complete register renders both sections and long recovery history across p
   if (process.env.PERMIT_SAMPLE) fs.writeFileSync(process.env.PERMIT_SAMPLE, Buffer.from(doc.output('arraybuffer')));
 });
 
-test('export uses every permit and balance independently of the visible filtered page', () => {
+test('empty sections and independent filter descriptions appear in the PDF', () => {
+  const doc = pdf.generatePermessiPdf({date:'02/12/2026', permits:[], balances:[], permitFilters:'Docente: Rossi', balanceFilters:'Stato: Recuperati'});
+  const text = doc.internal.pages.slice(1).flat().join('\n');
+  for (const value of ['Docente: Rossi', 'Stato: Recuperati', 'Nessun risultato.', 'Saldi manuali']) assert.ok(text.includes(value), value);
+});
+
+test('export uses filtered permits and balances independently of the visible page', () => {
   const source = fs.readFileSync('src/main.tsx', 'utf8');
-  const begin = source.indexOf('        const permits = [...allRecords]');
+  const begin = source.indexOf('        const permits = [...records]');
   const end = source.indexOf('\n      } catch (e)', begin);
   assert.ok(begin > 0 && end > begin);
   const code = ts.transpileModule(source.slice(begin, end), {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText;
   let report;
   const allRecords = Array.from({length: 30}, (_, i) => ({id:`t${i}`, date:'2026-10-01', periods:[1], requested:'', author:i % 2 ? 'centrale' : undefined, recovery: i === 0 ? {deadline:'2026-12-01', remaining:0, recoveries:[{date:'2026-10-02',h:2}],manualRecoveries:['Nota manuale']} : undefined}));
   const data = {dataset:{teachers:{t0:{name:'Docente storico'}}}, manualPermits:{old:{hours:3,recovered:1,remaining:2,recoveries:[{date:'2026-10-03',h:3}]}}};
-  vm.runInNewContext(code, {allRecords, data, today:'2026-12-02', teachingSites:()=>['centrale'], authorLabel:()=> 'Centrale', italianDate:s=>s.split('-').reverse().join('/'), setReport:r=>{report=r}});
+  vm.runInNewContext(code, {records:allRecords, manualRecords:[{id:'old', p:data.manualPermits.old}], permitFilters:{teacher:'',creator:'',status:''}, manualFilters:{teacher:'',creator:'',status:''}, creators:[], manualCreators:[], data, today:'2026-12-02', teachingSites:()=>['centrale'], authorLabel:()=> 'Centrale', italianDate:s=>s.split('-').reverse().join('/'), setReport:r=>{report=r}});
   assert.equal(report.permits.length,30);
   assert.equal(report.balances.length,1);
   assert.equal(report.permits.find(r=>r.name === 'Docente storico').cells[6], '02/10/2026 · 2ª ora\nRecuperata manualmente · Nota manuale');
-  assert.match(report.balances[0].cells[2], /03\/10\/2026/);
+  assert.match(report.balances[0].cells[3], /03\/10\/2026/);
 });

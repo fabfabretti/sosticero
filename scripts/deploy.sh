@@ -25,6 +25,8 @@ ssh_options=(-o StrictHostKeyChecking=yes -o ClearAllForwardings=yes
     -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3
     -o ControlMaster=auto -o ControlPersist=60 -o "ControlPath=$control_path")
 release="incoming-$(date -u +%Y%m%dT%H%M%S)-$$"
+manual_creator_id=${SOSTICERO_MANUAL_CREATOR_ID:-}
+[[ -z $manual_creator_id || $manual_creator_id =~ ^[a-zA-Z0-9_-]{1,64}$ ]] || { echo 'Invalid manual creator account ID.' >&2; exit 2; }
 python3 "$root/scripts/prepare-source.py" "$work/release"
 snapshot=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_snapshot"])' "$work/release/release.json")
 
@@ -47,7 +49,7 @@ PY
 mkdir -m 700 -- "$1"
 REMOTE
 scp "${ssh_options[@]}" "$work/release/source.tar" "$work/release/SHA256SUMS" "$host:$base/$release/"
-ssh -T "${ssh_options[@]}" "$host" bash -s -- "$release" "$snapshot" <<'REMOTE'
+ssh -T "${ssh_options[@]}" "$host" bash -s -- "$release" "$snapshot" "$manual_creator_id" <<'REMOTE'
 set -euo pipefail
 umask 077
 cd /home/pietroa/server/fabs/containers/sosticero
@@ -55,6 +57,7 @@ exec 9>.deploy.lock
 flock -n 9 || { echo 'Another Sosticero deployment is running.' >&2; exit 1; }
 stage=$1
 snapshot=$2
+manual_creator_id=${3:-}
 cd "$stage"
 sha256sum -c SHA256SUMS
 tar -xf source.tar --no-same-owner
@@ -92,6 +95,9 @@ python3 -c 'import json,sys; assert json.loads(sys.argv[1])=={"snapshot":sys.arg
 html_hash=$(docker run --rm --network=none --read-only --cap-drop=ALL --entrypoint cat "$image" /app/frontend/dist/index.html | sha256sum | cut -d ' ' -f1)
 # Read-only activation check using the new image while the old service still runs.
 compose run --rm --no-deps -T --entrypoint python sosticero -m backend.admin_upgrade /data/auth.sqlite --check </dev/null
+if [[ -n $manual_creator_id ]]; then
+    compose run --rm --no-deps -T --entrypoint python sosticero -m backend.manual_permit_attribution /data/supplenze.sqlite /data/auth.sqlite "$manual_creator_id" --check </dev/null
+fi
 mkdir -p -m 700 snapshots
 backup="snapshots/$stage"
 running=$(compose ps -q --status running sosticero)
@@ -105,6 +111,9 @@ if [[ -f current-release.txt ]]; then cp current-release.txt "$backup/"; fi
 if [[ -n $ids ]]; then docker inspect --format '{{.Image}}' $ids > "$backup/previous-image.txt"; fi
 # The complete snapshot above precedes identity changes. No operational records are replaced.
 compose run --rm --no-deps -T --entrypoint python sosticero -m backend.admin_upgrade /data/auth.sqlite </dev/null
+if [[ -n $manual_creator_id ]]; then
+    compose run --rm --no-deps -T --entrypoint python sosticero -m backend.manual_permit_attribution /data/supplenze.sqlite /data/auth.sqlite "$manual_creator_id" </dev/null
+fi
 awk '!/^SOSTICERO_IMAGE=/' .env > "$stage/next.env"
 printf 'SOSTICERO_IMAGE=%s\n' "$image" >> "$stage/next.env"
 mv "$stage/next.env" .env

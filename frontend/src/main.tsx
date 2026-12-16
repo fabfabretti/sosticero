@@ -140,11 +140,26 @@ function Stub({ label }: { label: string }) {
 }
 type PermitContext = { teachers: Record<string, Teacher>; hours: Record<string, Record<string, number[]>>; sites: Record<string, string[]> };
 
+type PermitFilters = { teacher: string; creator: string; status: string };
+const emptyPermitFilters = (): PermitFilters => ({ teacher: '', creator: '', status: '' });
+const creatorKey = (author?: Author) => author && typeof author !== 'string' ? author.id || author.username : author || 'unknown';
+function PermitFilterControls({ section, filters, setFilters, creators, expired }: { section: string; filters: PermitFilters; setFilters: (v: PermitFilters) => void; creators: [string, string][]; expired?: boolean }) {
+  return <div className="permit-filters" aria-label={`Filtri ${section}`}>
+    <label>Docente<input aria-label={`Docente ${section}`} placeholder="Cerca docente..." value={filters.teacher} onChange={e => setFilters({ ...filters, teacher: e.target.value })} /></label>
+    <label>Inserito da<select aria-label={`Inserito da ${section}`} value={filters.creator} onChange={e => setFilters({ ...filters, creator: e.target.value })}><option value="">Tutti</option>{creators.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+    <label>Stato<select aria-label={`Stato ${section}`} value={filters.status} onChange={e => setFilters({ ...filters, status: e.target.value })}><option value="">Tutti</option><option value="complete">Già recuperati</option><option value="outstanding">Ancora da recuperare</option>{expired && <option value="expired">Scaduti</option>}</select></label>
+    <button type="button" className="ui-button" onClick={() => setFilters(emptyPermitFilters())}>Cancella filtri</button>
+  </div>;
+}
+const permitMatches = (filters: PermitFilters, name: string, author: Author | undefined, remaining: number, expired = false) =>
+  norm(name).includes(norm(filters.teacher)) && (!filters.creator || creatorKey(author) === filters.creator) && (!filters.status || (filters.status === 'complete' ? remaining === 0 : filters.status === 'outstanding' ? remaining > 0 : remaining > 0 && expired));
+
 function Permessi() {
   const [manual, setManual] = useState(false);
   const [manualHours, setManualHours] = useState("");
   const [editingManual, setEditingManual] = useState(false);
-  const [creatorFilter, setCreatorFilter] = useState("");
+  const [permitFilters, setPermitFilters] = useState<PermitFilters>(emptyPermitFilters);
+  const [manualFilters, setManualFilters] = useState<PermitFilters>(emptyPermitFilters);
   const [pdfError, setPdfError] = useState("");
   const [report, setReport] = useState<PermitPdfReport>();
   const [formOpen, setFormOpen] = useState(false);
@@ -152,7 +167,7 @@ function Permessi() {
   const formReturnFocus = useRef<HTMLElement | null>(null);
   const [permitPage, setPermitPage] = useState(1);
   const [sort, setSort] = useState<{ field: "date" | "requested" | "days"; ascending: boolean }>({ field: "date", ascending: false });
-  const [data, setData] = useState<{ generation?: number; concurrency: Baseline; timetableVersions?: { effective: string | null; dataset: PermitContext }[]; dataset: PermitContext; permitAttachments?: AttachmentMap; permessi: Record<string, Record<string, number[]>>; permitRequests?: Record<string, Record<string, string>>; permitNotes?: Record<string, Record<string, string>>; manualPermitNotes?: Record<string, string>; permitKinds?: Record<string, Record<string, AbsenceKind>>; permitCreators?: Record<string, Record<string, Author>>; recoveries?: Record<string, Record<string, import("./types").PermitRecovery>>; balances?: Record<string, { remaining: number; expired: number; eligible: number }>; manualPermits?: Record<string, { id: string; hours: number; recovered: number; remaining: number; recoveries: { date: string; h: number; key: string }[] }> }>();
+  const [data, setData] = useState<{ generation?: number; concurrency: Baseline; timetableVersions?: { effective: string | null; dataset: PermitContext }[]; dataset: PermitContext; permitAttachments?: AttachmentMap; permessi: Record<string, Record<string, number[]>>; permitRequests?: Record<string, Record<string, string>>; permitNotes?: Record<string, Record<string, string>>; manualPermitNotes?: Record<string, string>; manualPermitCreators?: Record<string, Author>; permitKinds?: Record<string, Record<string, AbsenceKind>>; permitCreators?: Record<string, Record<string, Author>>; recoveries?: Record<string, Record<string, import("./types").PermitRecovery>>; balances?: Record<string, { remaining: number; expired: number; eligible: number }>; manualPermits?: Record<string, { id: string; hours: number; recovered: number; remaining: number; recoveries: { date: string; h: number; key: string }[] }> }>();
   const [dayInput, setDayInput] = useState(italianDate(localDate(new Date())));
   const [requestedInput, setRequestedInput] = useState(italianDate(localDate(new Date())));
   const day = parseItalianDate(dayInput);
@@ -265,11 +280,14 @@ function Permessi() {
     }),
   );
   const creators = [...new Map(allRecords.map(r => [r.creator, authorLabel(r.author)])).entries()].sort((a, b) => a[1].localeCompare(b[1], "it"));
-  const records = allRecords.filter(r => !creatorFilter || r.creator === creatorFilter).sort((a, b) => {
+  const records = allRecords.filter(r => permitMatches(permitFilters, data?.dataset.teachers[r.id]?.name || r.id, r.author, r.recovery?.remaining ?? r.periods.length, !!r.recovery?.expired)).sort((a, b) => {
     const left = a[sort.field], right = b[sort.field];
     const missing = (v: typeof left) => v === null || v === "";
     return Number(missing(left)) - Number(missing(right)) || (sort.ascending ? 1 : -1) * (typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right))) || b.date.localeCompare(a.date) || (data?.dataset.teachers[a.id]?.name || a.id).localeCompare(data?.dataset.teachers[b.id]?.name || b.id);
   });
+  const allManual = Object.entries(data?.manualPermits || {}).map(([id, p]) => ({ id, p, author: data?.manualPermitCreators?.[id] }));
+  const manualCreators: [string, string][] = [...new Map(allManual.map(r => [creatorKey(r.author), authorLabel(r.author)])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'it'));
+  const manualRecords = allManual.filter(r => permitMatches(manualFilters, data?.dataset.teachers[r.id]?.name || r.id, r.author, r.p.remaining)).sort((a, b) => (data?.dataset.teachers[a.id]?.name || a.id).localeCompare(data?.dataset.teachers[b.id]?.name || b.id));
   const permitPages = Math.max(1, Math.ceil(records.length / 25));
   const currentPermitPage = Math.min(permitPage, permitPages);
   const visibleRecords = records.slice((currentPermitPage - 1) * 25, currentPermitPage * 25);
@@ -279,8 +297,8 @@ function Permessi() {
   </HourHelp>;
   if (report) return <main className="stats-page stats-print-preview permit-report">
     <div className="stats-preview-actions"><strong>Anteprima report</strong><button onClick={() => window.print()}>Stampa / PDF</button><button onClick={() => setReport(undefined)}>Torna a Permessi</button><button onClick={() => generatePermessiPdf(report).save(`registro-permessi-${today}.pdf`)}>Scarica PDF</button></div>
-    <h1>Registro permessi</h1><p>Registro completo · {report.date}</p>
-    {([['Permessi con data', ['Docente', 'Sede', 'Inserito da', 'Data permesso', 'Data richiesta', 'Ore', 'Scadenza', 'Dettaglio recuperi', 'Da recuperare'], report.permits], ['Saldi manuali', ['Docente', 'Ore totali', 'Ore recuperate', 'Dettaglio recuperi', 'Da recuperare'], report.balances]] as const).map(([title, headings, rows]) => !!rows.length && <section key={title}><h2>{title}</h2><table><thead><tr>{headings.map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr key={i}>{[row.name, ...row.cells].map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table></section>)}
+    <h1>Registro permessi</h1><p>Registro filtrato · {report.date}</p>
+    {([['Permessi con data', ['Docente', 'Sede', 'Inserito da', 'Data permesso', 'Data richiesta', 'Ore', 'Scadenza', 'Dettaglio recuperi', 'Da recuperare'], report.permits], ['Saldi manuali', ['Docente', 'Inserito da', 'Ore totali', 'Ore recuperate', 'Dettaglio recuperi', 'Da recuperare'], report.balances]] as const).map(([title, headings, rows]) => <section key={title}><h2>{title}</h2><p>{title === "Permessi con data" ? report.permitFilters : report.balanceFilters}</p>{!rows.length ? <p>Nessun risultato.</p> : <table><thead><tr>{headings.map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr key={i}>{[row.name, ...row.cells].map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table>}</section>)}
   </main>;
   return <div className="app ui-page permessi">
     <div className="loading-permit-status"><LoadingRegion pending={refreshing || busy} label={busy ? "Salvataggio…" : undefined} blocked={false} error={loadError ? (error || loadError) : undefined} retry={() => void refresh().catch(() => {})} /></div>
@@ -343,29 +361,29 @@ function Permessi() {
     <div className="stats-heading"><h1>Permessi</h1><div className="stats-actions"><button type="button" disabled={!ready || busy || (!allRecords.length && !Object.keys(data?.manualPermits || {}).length)} onClick={() => {
       try {
         setPdfError("");
-        const permits = [...allRecords].sort((a, b) => b.date.localeCompare(a.date) || (data?.dataset.teachers[a.id]?.name || a.id).localeCompare(data?.dataset.teachers[b.id]?.name || b.id)).map(r => ({
+        const permits = [...records].sort((a, b) => b.date.localeCompare(a.date) || (data?.dataset.teachers[a.id]?.name || a.id).localeCompare(data?.dataset.teachers[b.id]?.name || b.id)).map(r => ({
           name: data?.dataset.teachers[r.id]?.name || r.id,
           cells: [teachingSites(r.id, r.date).map(site => site === 'centrale' ? 'Centrale' : 'Succursale').join(', ') || '-', r.author ? authorLabel(r.author) : '-', italianDate(r.date), italianDate(r.requested) || '-', r.periods.map(h => `${h}ª`).join(', '), r.recovery ? italianDate(r.recovery.deadline) : '-', [...(r.recovery?.recoveries || []).map(item => `${italianDate(item.date)} · ${item.h}ª ora`), ...(r.recovery?.manualRecoveries || []).map(note => `Recuperata manualmente · ${note}`)].join('\n') || '-', `${r.recovery?.remaining ?? r.periods.length}${r.recovery?.expired ? ' · Scadute' : ''}`],
         }));
-        const balances = Object.entries(data?.manualPermits || {}).map(([id, p]) => ({ name: data?.dataset.teachers[id]?.name || id, cells: [String(p.hours), String(p.recovered), p.recoveries.map(item => `${italianDate(item.date)} · ${item.h}ª ora`).join('\n') || '-', String(p.remaining)] })).sort((a, b) => a.name.localeCompare(b.name));
-        setReport({ date: italianDate(today), permits, balances });
+        const balances = manualRecords.map(({ id, p, author }) => ({ name: data?.dataset.teachers[id]?.name || id, cells: [author ? authorLabel(author) : '-', String(p.hours), String(p.recovered), p.recoveries.map(item => `${italianDate(item.date)} · ${item.h}ª ora`).join('\n') || '-', String(p.remaining)] })).sort((a, b) => a.name.localeCompare(b.name));
+        const describe = (f: PermitFilters, options: [string, string][]) => `Docente: ${f.teacher || 'Tutti'} · Inserito da: ${options.find(([id]) => id === f.creator)?.[1] || 'Tutti'} · Stato: ${{ complete: 'Già recuperati', outstanding: 'Ancora da recuperare', expired: 'Scaduti' }[f.status] || 'Tutti'}`;
+        setReport({ date: italianDate(today), permits, balances, permitFilters: describe(permitFilters, creators), balanceFilters: describe(manualFilters, manualCreators) });
       } catch (e) { setPdfError(`Impossibile generare il report: ${String(e)}`); }
     }}>Stampa report</button></div></div>
     <p className="sub">Per i permessi con data, recupero entro due mesi dal permesso, scadenza inclusa. Le assegnazioni RP future riservano già le ore e sono elencate per data.</p>
 
     {pdfError && <p className="ui-notice" role="alert">{pdfError}</p>}
     <div className="ui-actions"><button className="ui-button ui-button-primary" type="button" disabled={!ready || busy} onClick={() => { reset(); setManual(false); setError(""); openForm(); }}>+ Aggiungi permesso</button></div>
-    <label>Inserito da<select aria-label="Filtra per inserito da" value={creatorFilter} onChange={e => { setCreatorFilter(e.target.value); setPermitPage(1); }}><option value="">Tutti</option>{creators.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-    <div className="ui-surface permit-table"><table className="ui-table"><thead><tr><th>Docente</th><th>Sede lezioni</th><th>Inserito da</th>{([ ["date", "Data permesso"], ["requested", "Data richiesta"], ["days", "Giorni alla scadenza"] ] as const).map(([field, title]) => <th key={field} aria-sort={sort.field === field ? (sort.ascending ? "ascending" : "descending") : "none"}><button className="lk" onClick={() => { setSort({ field, ascending: sort.field === field ? !sort.ascending : field === "days" }); setPermitPage(1); }}>{title}{sort.field === field ? (sort.ascending ? " ↑" : " ↓") : " ↕"}</button></th>)}{["Ore di permesso", "Dettaglio recuperi", "Ore da recuperare", "Azioni"].map(title => <th key={title}>{title}</th>)}</tr></thead>
+    <h2>Permessi con data</h2><PermitFilterControls section="permessi con data" filters={permitFilters} setFilters={v => { setPermitFilters(v); setPermitPage(1); }} creators={creators} expired />{!records.length && <p>Nessun permesso corrisponde ai filtri.</p>}
+    <div className="ui-surface permit-table"><table className="ui-table"><thead><tr><th>Docente</th><th>Sede lezioni</th><th>Inserito da</th>{([ ["date", "Data permesso"], ["requested", "Data richiesta"] ] as const).map(([field, title]) => <th key={field} aria-sort={sort.field === field ? (sort.ascending ? "ascending" : "descending") : "none"}><button className="lk" onClick={() => { setSort({ field, ascending: sort.field === field ? !sort.ascending : false }); setPermitPage(1); }}>{title}{sort.field === field ? (sort.ascending ? " ↑" : " ↓") : " ↕"}</button></th>)}<th>Dettaglio recuperi</th><th aria-sort={sort.field === "days" ? (sort.ascending ? "ascending" : "descending") : "none"}><button className="lk" onClick={() => { setSort({ field: "days", ascending: sort.field === "days" ? !sort.ascending : true }); setPermitPage(1); }}>Ore da recuperare{sort.field === "days" ? (sort.ascending ? " ↑" : " ↓") : " ↕"}</button></th><th>Azioni</th></tr></thead>
       <tbody>{visibleRecords.map(r => <tr key={r.date + r.id} className={(r.recovery?.remaining ?? r.periods.length) === 0 ? "permit-complete" : `permit-outstanding${r.days !== null && r.days < 30 ? " permit-urgent" : ""}`}>
         <td><span className="permit-name">{data?.dataset.teachers[r.id]?.name || r.id}</span><RecordInfo text={data?.permitNotes?.[r.date]?.[r.id]} links={[{ label: "Apri allegato permesso", id: data?.permitAttachments?.[r.date]?.[r.id] }]} /></td>
         <td>{teachingSites(r.id, r.date).length ? teachingSites(r.id, r.date).map(campusTag) : '—'}</td>
-        <td>{data?.permitCreators?.[r.date]?.[r.id] ? <span className="author-name" title={authorLabel(data.permitCreators[r.date][r.id], true)}>{authorLabel(data.permitCreators[r.date][r.id])}</span> : '—'}</td><td>{r.date.split("-").reverse().join("/")}</td>
+        <td>{data?.permitCreators?.[r.date]?.[r.id] ? <span className="author-name" title={authorLabel(data.permitCreators[r.date][r.id], true)}>{authorLabel(data.permitCreators[r.date][r.id])}</span> : '—'}</td><td><div>{r.date.split("-").reverse().join("/")}</div><div>Ore: {r.periods.map(h => <span className="permit-period" key={h}>{h}ª{(r.periods.length > dailyMaximum(r.id, r.date) || !scheduled(r.id, r.date, h)) && warning([r.periods.length > dailyMaximum(r.id, r.date) ? "Superato il massimo giornaliero di ore di permesso." : "", !scheduled(r.id, r.date, h) ? `${h}ª ora: nessuna attività prevista nell’orario per questa ora` : ""].filter(Boolean).join(" "))}</span>)}</div></td>
         <td>{data?.permitRequests?.[r.date]?.[r.id]?.split("-").reverse().join("/") || "—"}</td>
-        <td title={r.recovery ? `Scadenza: ${italianDate(r.recovery.deadline)}` : undefined}>{r.days ?? "—"}</td>
-        <td>{r.periods.map(h => <span className="permit-period" key={h}>{h}ª{(r.periods.length > dailyMaximum(r.id, r.date) || !scheduled(r.id, r.date, h)) && warning([r.periods.length > dailyMaximum(r.id, r.date) ? "Superato il massimo giornaliero di ore di permesso." : "", !scheduled(r.id, r.date, h) ? `${h}ª ora: nessuna attività prevista nell’orario per questa ora` : ""].filter(Boolean).join(" "))}</span>)}</td>
+
         <td>{r.recovery && (r.recovery.recoveries.length > 0 || (r.recovery.manualRecoveries?.length ?? 0) > 0) ? <ul className="recovery-details">{r.recovery.recoveries.map(item => <li key={item.date + item.key}>{item.date.split("-").reverse().join("/")} · {item.h}ª ora</li>)}{r.recovery.manualRecoveries?.map((note, i) => <li key={`manual-${i}`}>Recuperata manualmente · {note}</li>)}</ul> : "—"}</td>
-        <td><span className="permit-remaining">{r.recovery?.remaining ?? r.periods.length}</span>{r.recovery?.expired && <strong className="permit-expired">Scadute</strong>}</td>
+        <td title={r.recovery ? `Scadenza: ${italianDate(r.recovery.deadline)}` : undefined}><span className="permit-remaining">{r.recovery?.remaining ?? r.periods.length}</span>{r.days !== null && (r.recovery?.remaining ?? r.periods.length) > 0 && <span className="permit-deadline"> {r.days < 0 ? `(scaduto da ${-r.days} giorni)` : `(${r.days} giorni rimanenti)`}</span>}{r.recovery?.expired && <strong className="permit-expired">Scadute</strong>}</td>
         <td className="permit-actions"><button className="lk" aria-label={`Modifica permesso di ${data?.dataset.teachers[r.id]?.name || r.id}`} title="Modifica permesso" disabled={busy} onClick={() => { setAttachment(undefined); setManual(false); setEditingManual(false); setDayInput(italianDate(r.date)); setRequestedInput(italianDate(data?.permitRequests?.[r.date]?.[r.id] || "")); selectTeacher(r.id); setSelected(r.periods); setRecoverySlots([...(r.recovery?.manualRecoveries || []), ...Array(Math.max(0, r.recovery?.remaining ?? r.periods.length)).fill(null)]); setNote(data?.permitNotes?.[r.date]?.[r.id] || ""); setEditClassification(data?.permitKinds?.[r.date]?.[r.id] || null); setOriginal({ day: r.date, id: r.id }); setError(""); openForm(); }}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15Z" fill="none" stroke="currentColor" strokeWidth="1.6"/></svg></button>
         <button className="x" aria-label={`Rimuovi permesso di ${data?.dataset.teachers[r.id]?.name || r.id}`} title="Rimuovi permesso" disabled={busy} onClick={() => { if (window.confirm(`Eliminare il permesso di ${data?.dataset.teachers[r.id]?.name || r.id} del ${italianDate(r.date)}?`)) void save({ day: r.date, id: r.id, hours: null }); }}>×</button></td>
       </tr>)}</tbody></table></div>
@@ -376,17 +394,17 @@ function Permessi() {
     </nav>
     {!!Object.keys(data?.manualPermits || {}).length && <section className="manual-permits">
       <h2>Saldi manuali</h2>
-      <p className="sub">Ore pregresse senza data e senza scadenza automatica.</p>
-      <div className="ui-surface permit-table"><table className="ui-table"><thead><tr>{["Docente", "Ore totali", "Ore recuperate", "Dettaglio recuperi", "Ore da recuperare", "Azioni"].map(title => <th key={title}>{title}</th>)}</tr></thead><tbody>
-      {Object.entries(data?.manualPermits || {}).sort(([a], [b]) => (data?.dataset.teachers[a]?.name || a).localeCompare(data?.dataset.teachers[b]?.name || b)).map(([id, p]) => <tr key={id} className={p.remaining > 0 ? "permit-outstanding" : undefined}>
-        <td><span className="permit-name">{data?.dataset.teachers[id]?.name || id}</span><RecordInfo text={data?.manualPermitNotes?.[id]} /></td><td>{p.hours}</td><td>{p.recovered}</td>
+      <p className="sub">Ore pregresse senza data e senza scadenza automatica.</p><PermitFilterControls section="saldi manuali" filters={manualFilters} setFilters={setManualFilters} creators={manualCreators} /><p role="status">{manualRecords.length} saldi</p>{!manualRecords.length && <p>Nessun saldo corrisponde ai filtri.</p>}
+      <div className="ui-surface permit-table"><table className="ui-table"><thead><tr>{["Docente", "Inserito da", "Ore totali", "Ore recuperate", "Dettaglio recuperi", "Ore da recuperare", "Azioni"].map(title => <th key={title}>{title}</th>)}</tr></thead><tbody>
+      {manualRecords.map(({ id, p, author }) => <tr key={id} className={p.remaining > 0 ? "permit-outstanding" : "permit-complete"}>
+        <td><span className="permit-name">{data?.dataset.teachers[id]?.name || id}</span><RecordInfo text={data?.manualPermitNotes?.[id]} /></td><td>{author ? authorLabel(author) : "—"}</td><td>{p.hours}</td><td>{p.recovered}</td>
         <td>{p.recoveries.length ? <ul className="recovery-details">{p.recoveries.map(item => <li key={item.date + item.key}>{italianDate(item.date)} · {item.h}ª ora</li>)}</ul> : "—"}</td>
         <td><span className="permit-remaining">{p.remaining}</span></td>
         <td className="permit-actions"><button className="lk" disabled={busy} aria-label={`Modifica saldo manuale di ${data?.dataset.teachers[id]?.name || id}`} onClick={() => { reset(); setManual(true); selectTeacher(id); setManualHours(String(p.hours)); setNote(data?.manualPermitNotes?.[id] || ""); setEditingManual(true); setError(""); openForm(); }}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15Z" fill="none" stroke="currentColor" strokeWidth="1.6"/></svg></button>
         <button className="x" disabled={busy} aria-label={`Rimuovi saldo manuale di ${data?.dataset.teachers[id]?.name || id}`} onClick={() => { if (window.confirm(`Eliminare il saldo manuale di ${data?.dataset.teachers[id]?.name || id}?`)) void save({ id, hours: null }, "manual-permits"); }}>×</button></td>
       </tr>)}</tbody></table></div>
     </section>}
-    {data && !records.length && !Object.keys(data.manualPermits || {}).length && <p className="none">{creatorFilter ? "Nessun permesso per questo autore." : "Nessun permesso registrato."}</p>}
+
     </main>
   </div>;
 }

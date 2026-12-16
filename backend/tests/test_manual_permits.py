@@ -26,6 +26,31 @@ class ManualPermitsTest(unittest.TestCase):
     def exported(self):
         return self.client.get('/api/export').json()
 
+    def test_creator_survives_edits_and_archive_and_resolves_current_name(self):
+        self.manual(hours=2).raise_for_status()
+        original = self.exported()['manualPermitCreators']['rp']
+        other = TestClient(self.client.app, campus='succursale')
+        other.post('/api/manual-permits', json=dict(id='rp', hours=3, editing=True)).raise_for_status()
+        self.assertEqual(self.exported()['manualPermitCreators']['rp'], original)
+        self.client.app.state.identities.change('test-centrale', 'name', 'Fabiola Fabretti')
+        self.assertEqual(self.client.get('/api/permessi').json()['manualPermitCreators']['rp']['name'], 'Fabiola Fabretti')
+        archive = self.exported()
+        self.client.post('/api/import', json=archive).raise_for_status()
+        self.assertEqual(self.exported()['manualPermitCreators'], archive['manualPermitCreators'])
+        bad = copy.deepcopy(archive)
+        bad['manualPermitCreators']['missing'] = original
+        self.assertEqual(self.client.post('/api/import', json=bad).status_code, 422)
+        bad = copy.deepcopy(archive)
+        bad['manualPermitCreators']['rp'] = []
+        self.assertEqual(self.client.post('/api/import', json=bad).status_code, 422)
+        legacy = copy.deepcopy(archive)
+        legacy.pop('manualPermitCreators')
+        self.client.post('/api/import', json=legacy).raise_for_status()
+        self.assertEqual(self.client.get('/api/permessi').json()['manualPermitCreators'], {})
+        self.client.post('/api/import', json=archive).raise_for_status()
+        self.manual(hours=None).raise_for_status()
+        self.assertEqual(self.exported()['manualPermitCreators'], {})
+
     def test_manual_balance_has_no_absence_or_expiry_and_recovers(self):
         before = self.client.get('/api/day/' + DAY).json()['rows']
         stats = self.exported()['statistics']

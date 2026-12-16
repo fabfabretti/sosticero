@@ -33,6 +33,14 @@
 
 .permit-campus { display: inline-block; padding: 2px 6px; margin-right: 4px; border: 1px solid var(--campus-edge); border-radius: var(--ui-radius); background: var(--campus-fill); color: var(--campus-ink); font-weight: 650; }
 .permit-complete td:not(:last-child) { text-decoration: line-through; }
+.permit-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; }
+.permessi .permit-filters label:has(> :is(input, select)) { display: flex; align-items: center; gap: 6px; width: auto; white-space: nowrap; }
+.permessi .permit-filters input { width: 170px; }
+.permessi .permit-filters select { width: auto; max-width: 190px; }
+@media (max-width: 650px) {
+  .permessi .permit-filters label:has(> :is(input, select)) { flex: 1 1 230px; }
+  .permessi .permit-filters :is(input, select) { flex: 1; width: 0; max-width: none; }
+}
 
 .permit-urgent td { font-weight: 700; }
 

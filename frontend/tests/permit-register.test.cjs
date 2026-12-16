@@ -34,7 +34,7 @@ test('campus tags expose full names with compact visible labels', () => {
 });
 
 test('permit register sorts remaining days numerically and filters by account identity', () => {
-  const block = source.slice(source.indexOf('  const today = new Intl.DateTimeFormat'), source.indexOf('  const permitPages ='));
+  const block = source.slice(source.indexOf('const permitMatches ='), source.indexOf('function Permessi()')) + source.slice(source.indexOf('  const today = new Intl.DateTimeFormat'), source.indexOf('  const permitPages ='));
   const evaluate = (ascending, creatorFilter = '') => runInNewContext(ts.transpileModule(block + '\nrecords;', {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText, { data: {
@@ -42,7 +42,7 @@ test('permit register sorts remaining days numerically and filters by account id
     recoveries: { '2026-10-01': { a: { deadline: '2026-12-01' }, b: { deadline: '2026-11-10' }, c: { deadline: '2026-11-03' } } },
     permitCreators: { '2026-10-01': { a: { id: 'one', name: 'Same' }, b: { id: 'two', name: 'Same' } } },
     dataset: { teachers: {} },
-  }, sort: { field: 'days', ascending }, creatorFilter, authorLabel: a => a?.name || 'Autore non disponibile' });
+  }, sort: { field: 'days', ascending }, permitFilters: {teacher:'', creator:creatorFilter, status:''}, manualFilters: {teacher:'', creator:'', status:''}, norm: s => s.toLowerCase(), creatorKey: a => a && typeof a !== 'string' ? a.id || a.username : a || 'unknown', authorLabel: a => a?.name || 'Autore non disponibile' });
   assert.equal(evaluate(true).map(r => r.id).join(), 'c,b,a');
   assert.equal(evaluate(false).map(r => r.id).join(), 'a,b,c');
   assert.equal(evaluate(true, 'two').map(r => r.id).join(), 'b');
@@ -58,4 +58,24 @@ test('pagination clamps the current page when records shrink', () => {
   assert.equal(result.currentPermitPage, 1);
   assert.equal(result.visibleRecords[0].id, 'remaining');
   assert.equal(clamped, 1);
+});
+
+test('shared filters distinguish identity, teacher and recovery status', () => {
+  const helper = source.slice(source.indexOf('const permitMatches ='), source.indexOf('function Permessi()'));
+  const matches = runInNewContext(ts.transpileModule(helper + '\npermitMatches;', {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText, {
+    norm:s=>s.toLowerCase(), creatorKey:a=>a?.id || 'unknown',
+  });
+  const filters = {teacher:'ross', creator:'one', status:'outstanding'};
+  assert.equal(matches(filters, 'Rossi', {id:'one'}, 2, true), true);
+  assert.equal(matches(filters, 'Rossi', {id:'two'}, 2, true), false);
+  assert.equal(matches(filters, 'Rossi', {id:'one'}, 0, false), false);
+  assert.equal(matches({...filters, status:'expired'}, 'Rossi', {id:'one'}, 1, false), false);
+  assert.equal(matches({...filters, status:'complete'}, 'Rossi', {id:'one'}, 0, false), true);
+});
+
+test('manual rows reuse completed styling and permit dates include hours', () => {
+  assert.match(source, /p\.remaining > 0 \? "permit-outstanding" : "permit-complete"/);
+  assert.match(source, /r\.date\.split.*Ore:.*r\.periods\.map/);
+  assert.match(source, /\["requested", "Data richiesta"\]/);
+  assert.match(source, /giorni rimanenti/);
 });

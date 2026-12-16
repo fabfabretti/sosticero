@@ -201,7 +201,7 @@ def preview(history, state, facts, document, day):
     removed = set(catalog(history)) - set(catalog(proposed))
     if any(r['teacher'] in removed for r in history.get('_overrides', {}).get('records', [])):
         raise ValueError('La modifica eliminerebbe una persona con modifiche orario salvate.')
-    for group in ('manualPermits', 'manualPermitNotes'):
+    for group in ('manualPermits', 'manualPermitNotes', 'manualPermitCreators'):
         if any(i in removed for i in state.get(group, {})):
             raise ValueError('La modifica eliminerebbe una persona con dati personali.')
     for group in ('abs', 'permessi', 'dis', 'paidAvailability'):

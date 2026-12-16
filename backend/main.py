@@ -280,6 +280,7 @@ def create_app(path=None, seed=None):
         state.setdefault('classAbsenceNotes', {})
         state.setdefault('permitNotes', {})
         state.setdefault('manualPermitNotes', {})
+        state.setdefault('manualPermitCreators', {})
         state.setdefault('manualPermits', {})
         for group in attachments.GROUPS:
             state.setdefault(group, {})
@@ -1076,10 +1077,11 @@ def create_app(path=None, seed=None):
         manual = {p['teacher']: p for p in recovery.ledger(state).values() if p['date'] is None}
         accounts, _ = identities.authors()
         creators = {day: {teacher: attribution.resolve(author, accounts) for teacher, author in entries.items()} for day, entries in state['permitCreators'].items()}
-        return JSONResponse(dict(concurrency=concurrency.snapshot(state), dataset=ds, timetableVersions=[dict(effective=v['effective'], dataset=v['dataset']) for v in versions], permitAttachments=state['permitAttachments'], permessi=state['permessi'], permitRequests=state['permitRequests'], permitNotes=state['permitNotes'], permitKinds=state['permitKinds'], permitCreators=creators, recoveries=summaries, balances=balances, manualPermits=manual, manualPermitNotes=state['manualPermitNotes']))
+        manual_creators = {teacher: attribution.resolve(author, accounts) for teacher, author in state['manualPermitCreators'].items()}
+        return JSONResponse(dict(concurrency=concurrency.snapshot(state), dataset=ds, timetableVersions=[dict(effective=v['effective'], dataset=v['dataset']) for v in versions], permitAttachments=state['permitAttachments'], permessi=state['permessi'], permitRequests=state['permitRequests'], permitNotes=state['permitNotes'], permitKinds=state['permitKinds'], permitCreators=creators, recoveries=summaries, balances=balances, manualPermits=manual, manualPermitNotes=state['manualPermitNotes'], manualPermitCreators=manual_creators))
 
     @app.post('/api/manual-permits')
-    def save_manual_permit(e: ManualPermit):
+    def save_manual_permit(e: ManualPermit, request: Request):
         with store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             ds, state = load(db)
@@ -1096,8 +1098,11 @@ def create_app(path=None, seed=None):
             if e.hours is None:
                 state['manualPermits'].pop(e.id, None)
                 state['manualPermitNotes'].pop(e.id, None)
+                state['manualPermitCreators'].pop(e.id, None)
             else:
                 state['manualPermits'][e.id] = dict(id=existing['id'] if existing else uuid4().hex, hours=e.hours)
+                if not existing:
+                    state['manualPermitCreators'][e.id] = attribution.snapshot(request.state.account)
                 if 'note' in e.model_fields_set:
                     state['manualPermitNotes'].pop(e.id, None)
                     if note := (e.note or '').strip():
@@ -1522,6 +1527,10 @@ def create_app(path=None, seed=None):
                 if group == 'manualPermitNotes':
                     if any(i not in state['manualPermits'] or i not in ds['teachers'] or not isinstance(value, str) or not value.strip() for i, value in dates.items()):
                         raise ValueError('Nota senza saldo manuale valido.')
+                    continue
+                if group == 'manualPermitCreators':
+                    if any(i not in state['manualPermits'] or not attribution.valid(value) for i, value in dates.items()):
+                        raise ValueError('Autore senza saldo manuale valido.')
                     continue
                 if group == 'manualPermits':
                     if any(i not in ds['teachers'] for i in dates):
