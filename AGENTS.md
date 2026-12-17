@@ -5,6 +5,7 @@ Use `rtk` for shell commands whenever it supports the command. Use `rtk proxy` f
 
 ## After finishing a feature
 After implementing and verifying a feature, always deploy it to atlante with `./scripts/deploy.sh` and verify the deployed release using read-only checks.
+Deployments may include other existing uncommitted working-tree changes; do not ask for separate permission solely because they are present. Preserve them and report that the deployment includes them.
 Always ask the user whether they want to commit the work before committing it.
 
 ## SSH authentication
