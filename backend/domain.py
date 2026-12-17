@@ -259,6 +259,8 @@ def rank_candidate(candidate, row):
         return CandidateTier.UNCOVERED
     if candidate.get('mergePriority'):
         return CandidateTier.COMPRESENZA
+    if ty == 'PAID':
+        return CandidateTier.RECOVERY
     if candidate.get('exceptional'):
         return CandidateTier.EXCEPTIONAL
     if ty in ('C', 'CP', 'CA', 'CG'):
@@ -471,7 +473,7 @@ def consultation(ds, state, day, hour, campus, policies):
             options = [eligibility(ds, state, day, row, teacher, policies) or rp_candidate(ds, state, day, row, teacher, permits),
                        paid.candidate(ds, state, day, row, teacher)]
             for c in options:
-                if not c or c['why'] or c.get('exceptional'):
+                if not c or c['why'] or (c.get('exceptional') and c['ty'] != 'PAID'):
                     continue
                 if c['ty'] not in ('RP', 'PAID') and c['loc'] != site:
                     if campus != 'all' or c['loc'] or site != SITES[0]:

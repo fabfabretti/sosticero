@@ -65,6 +65,17 @@ test('paid reception warning uses the paid group and normal assignment action', 
   assert.equal(confirmations, 0);
 });
 
+test('occupied paid candidates remain in the paid section with confirmation', () => {
+  const c = component('src/CandidateDrawer.tsx');
+  const nodes = c.render({ open: { h: 2, c: '1A', ids: [] }, name: x => x, busy: false, onClose() {}, onAssign() {}, cands: [
+    { id: 'free', name: 'Free', ty: 'PAID', tier: 8, why: '' },
+    { id: 'busy', name: 'Busy', ty: 'PAID', tier: 8, exceptional: true, typeLabel: 'A pagamento · ⚠ Attività: CSS', why: '' },
+    { id: 'other', name: 'Other', ty: 'TC', tier: 9, exceptional: true, why: '' },
+  ] });
+  assert.equal(nodes.filter(n => n.type === 'h3').map(n => n.props.children).join('|'), 'Disponibile a pagamento|Solo in caso di necessità');
+  assert.ok(nodes.some(n => n.props.className?.startsWith('type-chip ') && n.props.children[0].includes('⚠ Attività: CSS')));
+});
+
 
 test('RP groups retain server ordering, badges, explanations and blocked transfer state', () => {
   const c = component('src/CandidateDrawer.tsx'); const assigned = [];

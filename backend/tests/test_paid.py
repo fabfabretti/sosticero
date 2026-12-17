@@ -144,7 +144,10 @@ class PaidTest(RecoveryTest):
         candidate = next(c for c in self.cs(2) if c['id'] == 'rp' and c['ty'] == 'PAID')
         self.assertFalse(candidate['why'])
         self.assertTrue(candidate['exceptional'])
-        self.assertIn('Impegnato', candidate['typeLabel'])
+        self.assertIn('⚠ Attività', candidate['typeLabel'])
+        self.assertEqual(candidate['tier'], 8)
+        available = self.client.get('/api/availability', params=dict(day=DAY, hour=2, campus='centrale')).json()
+        self.assertTrue(any(c['id'] == 'rp' and c['ty'] == 'PAID' and c['exceptional'] for c in available))
         self.assertEqual(self.choice('PAID', h=2).status_code, 422)
         body = dict(day=DAY, key='absent|2|1A', value='rp', category='PAID', exceptional=True)
         self.client.post('/api/assignments', json=body).raise_for_status()
@@ -177,6 +180,10 @@ class PaidTest(RecoveryTest):
         c = paid.candidate(ds, state, DAY, dict(h=2, sede='centrale', ids=['absent'], k='absent|2|1A'), ds['teachers']['rp'])
         self.assertIn('A ricevimento', c['typeLabel'])
         self.assertTrue(c['exceptional'])
+        ds['lessons']['rp|lun|2'] = dict(classes=[], site='centrale', activities=['CSS'], disabled=False)
+        c = paid.candidate(ds, state, DAY, dict(h=2, sede='centrale', ids=['absent'], k='absent|2|1A'), ds['teachers']['rp'])
+        self.assertIn('⚠ Attività: CSS', c['typeLabel'])
+        self.assertIn('⚠ A ricevimento', c['typeLabel'])
 
     def test_paid_reception_is_warned_and_remains_assignable(self):
         from backend.tests.test_receptions import spreadsheet

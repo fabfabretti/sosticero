@@ -123,7 +123,7 @@ export function CandidateDrawer({
               {consultation && (index === 0 || cands[index - 1]?.campus !== c.campus) && <h3 className="fallback-title">{c.campus || "Sede non indicata"}</h3>}
               {c.ty === "RP" && (cands[index - 1]?.ty !== "RP" || cands[index - 1]?.convenient !== c.convenient) && <h3 className="fallback-title">{c.convenient ? "Recuperi permesso · ore favorevoli" : "Altri recuperi permesso"}</h3>}
               {c.ty === "PAID" && cands[index - 1]?.ty !== "PAID" && <h3 className="fallback-title">Disponibile a pagamento</h3>}
-              {c.exceptional && c.tier !== 1 && (!cands[index - 1]?.exceptional || cands[index - 1]?.tier === 1) && <h3 className="fallback-title">Solo in caso di necessità</h3>}
+              {c.exceptional && c.ty !== "PAID" && c.tier !== 1 && (!cands[index - 1]?.exceptional || cands[index - 1]?.ty === "PAID" || cands[index - 1]?.tier === 1) && <h3 className="fallback-title">Solo in caso di necessità</h3>}
               <button
                 aria-disabled={!!reason || undefined}
                 aria-describedby={reason ? "candidate-permission" : undefined}
