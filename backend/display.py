@@ -2,10 +2,14 @@
 import unicodedata
 
 from .domain import rows
+from .campus_notices import groups as campus_notice_groups
+from .confirmation import statuses
 
 
 def project(dataset, state, day, campus):
     current = {row['k']: row for row in rows(dataset, state, day)}
+    notices = campus_notice_groups(dataset, state, day)
+    confirmation = statuses(state, day, notices)
     teachers = {}
     changes = {}
     incomplete = False
@@ -26,7 +30,8 @@ def project(dataset, state, day, campus):
             incomplete = True
             continue
         item = teachers.setdefault(assignment['v'], dict(name=teacher['name'], slots=[]))
-        item['slots'].append(dict(period=row['h'], classe=row.get('label', row['c']), room=row['aula'] or 'Aula n.d.', kind='Compresenza articolazione' if assignment.get('t') == 'CG' else assignment.get('t', ''),
+        unconfirmed = confirmation.get(key) is False
+        item['slots'].append(dict(**({'unconfirmed': True} if unconfirmed else {}), period=row['h'], classe=row.get('label', row['c']), room=row['aula'] or 'Aula n.d.', kind='Compresenza articolazione' if assignment.get('t') == 'CG' else assignment.get('t', ''),
                                   replaced=[dataset['teachers'][i]['name'] for i in row['ids']]))
     for teacher in teachers.values():
         teacher['slots'].sort(key=lambda slot: (slot['period'], slot['classe']))

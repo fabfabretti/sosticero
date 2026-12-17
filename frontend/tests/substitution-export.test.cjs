@@ -26,7 +26,7 @@ function fixture() {
     'pot|lun|2': { classes: [], special: 'POT', site: 'centrale' },
   };
   const row = { id: 'absent', ids: ['absent', 'coabsent'], h: 2, c: '1A', k: 'absent|2|1A', aula: '101', sede: 'centrale' };
-  return { dataset: { teachers, lessons, classes: ['1A', '2A', '9Z'], warnings: [] }, state: {
+  return { confirmationStates: { [row.k]: false }, dataset: { teachers, lessons, classes: ['1A', '2A', '9Z'], warnings: [] }, state: {
     abs: { [day]: { trip: [1] } }, permessi: { [day]: { permitTrip: [2] } },
     absenceKinds: { [day]: { trip: 'trip' } }, permitKinds: { [day]: { permitTrip: 'trip', trip: 'trip' } },
     cf: { [day]: { '2A': [2], '3B': [1] } }, dis: { [day]: { manual: [2, 3], unknown: [2] } },
@@ -45,7 +45,7 @@ test('PDF projection uses effective names without changing teacher identities or
   const before = JSON.stringify(data);
   const result = project(data, 'centrale');
   assert.ok(result.sheets[0].rows[0].absent.startsWith('Assente nuovo (Originale)'));
-  assert.equal(result.sheets[0].rows[0].substitute, 'Spillari Davide (Savelli)');
+  assert.equal(result.sheets[0].rows[0].substitute, 'Spillari Davide (Savelli) (NON CONFERMATA)');
   assert.equal(JSON.stringify(data), before);
 });
 
@@ -114,7 +114,7 @@ test('both campuses start on separate sheets and count globally at top and botto
   const doc = generateSubstitutionPdf(project(fixture()));
   assert.equal(doc.getNumberOfPages(), 2);
   for (let p = 1; p <= 2; p++) assert.equal(commands(doc, p).split(`(PAGE ${p}/2) Tj`).length - 1, 2);
-  assert.match(commands(doc, 2), /Sede Separata/);
+  assert.match(commands(doc, 2), /Sede Succursale/);
 });
 
 test('crowded periods and supplementary lists continue, retaining last entries and two blank lines per period', () => {
@@ -182,4 +182,15 @@ test('articulation labels are preserved in absence lists and substitution sheets
   assert.equal(sheet.rows[0].classe, '1CE [tedesco]');
   assert.equal(sheet.rows[0].type, 'Compresenza articolazione');
   assert.equal(load('src/stats-report.ts').typeNames.CG, 'Compresenza articolazione');
+});
+
+
+test('PDF uses the shared confirmation state for any assignment kind', () => {
+  const data = fixture(), key = 'absent|2|1A';
+  data.state.asg[day][key].t = 'future-type';
+  assert.match(project(data, 'centrale').sheets[0].rows[0].substitute, /\(NON CONFERMATA\)$/);
+  data.confirmationStates[key] = true;
+  assert.doesNotMatch(project(data, 'centrale').sheets[0].rows[0].substitute, /NON CONFERMATA/);
+  delete data.confirmationStates[key];
+  assert.doesNotMatch(project(data, 'centrale').sheets[0].rows[0].substitute, /NON CONFERMATA/);
 });

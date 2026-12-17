@@ -1,4 +1,4 @@
-export type DisplayTeacher = { name: string; slots: { period: number; classe: string; room: string; kind?: string; replaced: string[]; new?: boolean }[] };
+export type DisplayTeacher = { name: string; slots: { period: number; classe: string; room: string; kind?: string; unconfirmed?: boolean; replaced: string[]; new?: boolean }[] };
 export type ScheduleChange = { classe: string; action: 'ENTRA' | 'ESCE'; period: number };
 export type DisplayData = { day: string; campus: string; updated: string; teachers: DisplayTeacher[]; changes: ScheduleChange[]; incomplete: boolean };
 export type DisplayState = { day: string; data?: DisplayData; error: boolean };

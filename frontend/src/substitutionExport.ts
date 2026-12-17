@@ -2,7 +2,7 @@ import type { Data } from './types';
 
 export type Campus = 'centrale' | 'succursale';
 export type CampusChoice = Campus | 'both';
-export const campusLabel = (site: Campus) => site === 'centrale' ? 'Centrale' : 'Separata';
+export const campusLabel = (site: Campus) => site === 'centrale' ? 'Centrale' : 'Succursale';
 export const periods = [1, 2, 3, 4, 5, 6, 7];
 export type PrintName = { text: string; used?: boolean };
 export type PrintSheet = {
@@ -62,9 +62,10 @@ export function projectExport(data: Data, day: string, choice: CampusChoice,
     }))]));
     const rows = data.rows.filter(r => r.sede === campus).map(r => {
       const a = assignments[r.k];
+      const unconfirmed = data.confirmationStates?.[r.k] === false;
       return { period: r.h, absent: r.ids.map(name).join(' / '), classe: r.label || r.c,
         room: [r.aula, campusLabel(campus)].filter(Boolean).join(' / '),
-        substitute: a ? specialLabel(r.k) || name(a.v) : '', type: a && a.t !== 'SPECIAL' ? (a.t === 'PAID' ? 'A pagamento' : a.t === 'CP' ? 'Compresenza - POT' : a.t === 'CA' ? 'Compresenza - ALF' : a.t === 'CG' ? 'Compresenza articolazione' : a.t) : '' };
+        substitute: a ? (specialLabel(r.k) || name(a.v)) + (unconfirmed ? ' (NON CONFERMATA)' : '') : '', type: a && a.t !== 'SPECIAL' ? (a.t === 'PAID' ? 'A pagamento' : a.t === 'CP' ? 'Compresenza - POT' : a.t === 'CA' ? 'Compresenza - ALF' : a.t === 'CG' ? 'Compresenza articolazione' : a.t) : '' };
     }).sort((a, b) => a.period - b.period || a.classe.localeCompare(b.classe, 'it'));
     return { campus, rows, classes, companions, available };
   });

@@ -36,7 +36,7 @@ class DisplayTest(unittest.TestCase):
         self.state = copy.deepcopy(EMPTY)
         self.state['abs'][DAY] = {'absent': [2], 'support': [2]}
         self.state['asg'][DAY] = {
-            'absent|2|1A': dict(v='pot', t='POT', c='1A', communicated=False, accepted=False),
+            'absent|2|1A': dict(v='pot', t='POT', c='1A'),
             'support|2|2A': dict(v='pot', t='POT', c='2A'),
         }
         self.state['absenceNotes'][DAY] = {'absent': 'PRIVATE NOTE'}
@@ -67,6 +67,23 @@ class DisplayTest(unittest.TestCase):
         self.assertNotIn('absenceNotes', response.text)
         self.assertEqual(response.headers['cache-control'], 'no-store')
         self.assertEqual(self.path.read_bytes(), before)
+
+    def test_unconfirmed_only_for_required_acceptance(self):
+        key = 'absent|2|1A'
+        assignment = self.state['asg'][DAY][key]
+        for kind in ('RP', 'PAID'):
+            assignment.update(t=kind, accepted=False)
+            self.assertTrue(project(self.ds, self.state, DAY, 'centrale')['teachers'][0]['slots'][0]['unconfirmed'])
+            assignment['accepted'] = True
+            self.assertNotIn('unconfirmed', project(self.ds, self.state, DAY, 'centrale')['teachers'][0]['slots'][0])
+        assignment.update(t='D')
+        assignment.pop('accepted')
+        with patch('backend.display.campus_notice_groups', return_value={key: {'accepted': False}}):
+            self.assertTrue(project(self.ds, self.state, DAY, 'centrale')['teachers'][0]['slots'][0]['unconfirmed'])
+        with patch('backend.display.campus_notice_groups', return_value={key: {'accepted': True}}):
+            self.assertNotIn('unconfirmed', project(self.ds, self.state, DAY, 'centrale')['teachers'][0]['slots'][0])
+        with patch('backend.display.campus_notice_groups', return_value={}):
+            self.assertNotIn('unconfirmed', project(self.ds, self.state, DAY, 'centrale')['teachers'][0]['slots'][0])
 
     def test_other_campus_special_actions_orphans_and_unknown_campus(self):
         for special in ('ENTRA', 'ESCE', 'UNCOVERED'):

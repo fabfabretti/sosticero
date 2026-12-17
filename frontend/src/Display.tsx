@@ -2,8 +2,10 @@ import { Loading } from './Loading';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { packRows, romeDay, rotatePages, startDisplay, updateAge, type DisplayState, type DisplayTeacher } from './display';
 import { entryExitLabel } from './timetables';
+import { QRCodeSVG } from 'qrcode.react';
 import './display.css';
 
+const publicUrl = 'https://sosticero-dalcero.pages.dev';
 const hours = [1, 2, 3, 4, 5, 6, 7];
 const noTeachers: DisplayTeacher[] = [];
 const timeLabel = (value: string) => new Date(value).toLocaleTimeString('it-IT', {
@@ -19,7 +21,7 @@ function TeacherTable({ teachers, indices }: { teachers: DisplayTeacher[]; indic
       return <tr key={index} className={teacher.slots.some(s => s.new) ? 'display-row-new' : undefined}><th scope="row">{teacher.name}{teacher.slots.some(s => s.new) && <span className="display-new">NUOVO</span>}</th>{hours.map(h => {
         const slots = teacher.slots.filter(s => s.period === h);
         return <td key={h} className={[slots.length && 'display-assigned', slots.some(s => s.new) && 'display-changed'].filter(Boolean).join(' ')}>{slots.map((slot, i) =>
-          <div className="display-lesson" key={i}><div className="display-slot-heading"><strong>{slot.classe}</strong>{slot.new && <span className="display-new">NUOVO</span>}{slot.kind && <span className="display-kind" aria-label={`Tipo di supplenza: ${slot.kind}`}>{slot.kind}</span>}</div><span>{slot.room}</span><small className="display-replaced"><span className="display-replaced-label">per</span><span className="display-replaced-names">{slot.replaced.join(' / ')}</span></small></div>)}</td>;
+          <div className="display-lesson" key={i}><div className="display-slot-heading"><strong>{slot.classe}</strong>{slot.new && <span className="display-new">NUOVO</span>}{slot.unconfirmed && <span className="display-unconfirmed">NON CONFERMATA</span>}{slot.kind && <span className="display-kind" aria-label={`Tipo di supplenza: ${slot.kind}`}>{slot.kind}</span>}</div><span>{slot.room}</span><small className="display-replaced"><span className="display-replaced-label">per</span><span className="display-replaced-names">{slot.replaced.join(' / ')}</span></small></div>)}</td>;
       })}</tr>;
     })}</tbody>
   </table>;
@@ -33,7 +35,7 @@ export function Display({ published = false }: { published?: boolean } = {}) {
   const [layout, setLayout] = useState<{ columns: number; pages: number[][][]; fits: boolean; rowHeight?: number }>({ columns: 1, pages: [], fits: true });
   const [controls, setControls] = useState(false);
   const rotation = useRef({ remaining: 15000 });
-  const [ring, setRing] = useState({ remaining: 15000, cycle: 0 });
+  const [ring, setRing] = useState({ remaining: 15000, cycle: 0, started: Date.now() });
   const [paused, setPaused] = useState(false), [focused, setFocused] = useState(false);
   const [manualUntil, setManualUntil] = useState(0), [now, setNow] = useState(Date.now());
   const hideControls = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -70,15 +72,17 @@ export function Display({ published = false }: { published?: boolean } = {}) {
 
   const pageCount = layout.pages.length;
   const manual = manualUntil > now;
+  const rotationPaused = paused || focused || manual;
+  const seconds = Math.max(0, Math.ceil((ring.remaining - (rotationPaused ? 0 : Math.max(0, now - ring.started))) / 1000));
   useEffect(() => { setPage(old => Math.min(old, Math.max(0, pageCount - 1))); }, [pageCount]);
   useEffect(() => {
     if (paused || focused || manual) {
       if (manual) rotation.current.remaining = 15000;
-      setRing(old => ({ remaining: rotation.current.remaining, cycle: old.cycle + 1 }));
+      setRing(old => ({ remaining: rotation.current.remaining, cycle: old.cycle + 1, started: Date.now() }));
       return;
     }
     return rotatePages(pageCount, setPage, rotation.current,
-      remaining => setRing(old => ({ remaining, cycle: old.cycle + 1 })));
+      remaining => setRing(old => ({ remaining, cycle: old.cycle + 1, started: Date.now() })));
   }, [pageCount, paused, focused, manual]);
 
   const move = (direction: number) => {
@@ -110,9 +114,21 @@ export function Display({ published = false }: { published?: boolean } = {}) {
   const minutes = updated && Number.isFinite(updated) ? Math.max(0, Math.floor((now - updated) / 60000)) : undefined;
   return <main className="display-board" onPointerMove={showControls} onPointerDown={showControls} onKeyDown={showControls}
     onFocus={() => setFocused(true)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
+    <div className="display-mobile-sticky"><strong>SISTEMA IN TEST</strong>
+      {minutes !== undefined && state.data && <p title={`Aggiornato alle ${timeLabel(state.data.updated)}`}>Ultimo aggiornamento: {updateAge(minutes)}</p>}
+    </div>
+    <div className="display-mobile-note"><p>Stiamo sperimentando un nuovo sistema digitalizzato per la gestione delle supplenze.</p><p>Questo schermo si aggiorna <b>automaticamente dopo la pubblicazione</b> delle nuove sostituzioni.</p><p>Si ricorda di <b>firmare le supplenze svolte</b> sul tabellone cartaceo.</p></div>
     <header className="display-header"><div><p className="display-eyebrow">Sosticero · Supplenze</p>
       <h1>{valid ? campus === 'centrale' ? 'Centrale' : 'Succursale' : 'Display supplenze'}</h1></div>
-      {minutes !== undefined && state.data && <p className="display-updated" title={`Aggiornato alle ${timeLabel(state.data.updated)}`}>Ultimo aggiornamento: {updateAge(minutes)}</p>}
+      <div className="display-header-status">{minutes !== undefined && state.data && <p className="display-updated" title={`Aggiornato alle ${timeLabel(state.data.updated)}`}>Ultimo aggiornamento: {updateAge(minutes)}</p>}
+      {pageCount > 1 && <div className="display-footer" aria-label={`Pagina ${Math.min(page + 1, pageCount)} di ${pageCount} · ${rotationPaused ? 'Rotazione in pausa' : `prossima tra ${seconds} secondi`}`}>
+        <span className="display-countdown-wrap"><svg className="display-countdown" viewBox="0 0 40 40" aria-hidden="true">
+          <circle className="display-countdown-track" cx="20" cy="20" r="16" />
+          <circle key={ring.cycle} className="display-countdown-fill" cx="20" cy="20" r="16" pathLength="100"
+            style={{ strokeDashoffset: ring.remaining / 150, animationDuration: `${ring.remaining}ms`, animationPlayState: rotationPaused ? 'paused' : 'running' }} />
+        </svg><b aria-hidden="true">{rotationPaused ? 'Ⅱ' : seconds}</b></span>
+        <span>Pagina <strong>{Math.min(page + 1, pageCount)}</strong> di <strong>{pageCount}</strong>{rotationPaused && ' · Rotazione in pausa'}</span>
+      </div>}</div>
       <div className="display-context"><p>{date}</p></div>
     </header>
     {!valid ? <div className="display-message"><h2>Scegli la sede del monitor</h2><p>Apri uno di questi collegamenti:</p>
@@ -123,12 +139,21 @@ export function Display({ published = false }: { published?: boolean } = {}) {
       <div className="display-area" ref={area}>
         <div className="display-measure" ref={single} aria-hidden="true"><TeacherTable teachers={teachers} indices={teachers.map((_, i) => i)} /></div>
         <div className="display-measure display-measure-double" ref={double} aria-hidden="true"><TeacherTable teachers={teachers} indices={teachers.map((_, i) => i)} /></div>
-        {!state.data ? <p className="display-message" role="status">{state.error ? 'Impossibile caricare le supplenze.' : <Loading label="Caricamento supplenze…" />}</p> :
+        {!!teachers.length && <div className="display-mobile-list">{teachers.map((teacher, index) => <section className="display-mobile-teacher" key={index}>
+          <h2>{teacher.name}{teacher.slots.some(slot => slot.new) && <span className="display-new">NUOVO</span>}</h2>
+          <ul>{[...teacher.slots].sort((a, b) => a.period - b.period).map((slot, i) => <li key={i}>
+            <span className="display-mobile-period">{slot.period}ª ora</span><div><strong>{slot.classe}</strong>{slot.new && <span className="display-new">NUOVO</span>}{slot.kind && <span className="display-mobile-kind"> · {slot.kind}</span>}{slot.unconfirmed && <span className="display-unconfirmed">NON CONFERMATA</span>}
+            {slot.room && <div>{slot.room}</div>}{!!slot.replaced.length && <div className="display-mobile-replaced">per {slot.replaced.join(' / ')}</div>}</div>
+          </li>)}</ul>
+        </section>)}</div>}
+        <div className="display-desktop-content">{!state.data ? <p className="display-message" role="status">{state.error ? 'Impossibile caricare le supplenze.' : <Loading label="Caricamento supplenze…" />}</p> :
           !teachers.length ? <p className="display-message">Nessuna supplenza assegnata oggi per questa sede.</p> :
           !layout.fits ? <p className="display-message" role="alert">Il contenuto non entra nello schermo. Aumenta la risoluzione o riduci lo zoom del browser.</p> :
           <div key={page} className="display-tables display-page-enter" style={{ gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))`, '--display-row-height': `${layout.rowHeight || 0}px` } as CSSProperties}>
             {layout.pages[Math.min(page, pageCount - 1)]?.map((indices, i) => <TeacherTable key={i} teachers={teachers} indices={indices} />)}
-          </div>}
+          </div>}</div>
+        {!state.data && <p className="display-mobile-message" role="status">{state.error ? 'Impossibile caricare le supplenze.' : <Loading label="Caricamento supplenze…" />}</p>}
+        {state.data && !teachers.length && <p className="display-mobile-message">Nessuna supplenza assegnata oggi per questa sede.</p>}
       </div>
       <div className="display-bottom">
       {!!state.data?.changes.length && <section className="display-changes" aria-label="Variazioni di orario delle classi">
@@ -136,28 +161,22 @@ export function Display({ published = false }: { published?: boolean } = {}) {
           <span key={change.classe + change.action}><b>{change.classe}</b> {(entryExitLabel(change.action, change.period) ||
             `${change.action === 'ENTRA' ? 'Entra dopo' : 'Esce prima'} (${change.period}ª ora)`).toLowerCase()}</span>)}
       </section>}
-      {manual && <div className="display-manual" role="status">Rotazione in pausa{!paused && !focused && ` · riprende tra ${Math.max(0, Math.ceil((manualUntil - now) / 1000))} s`}</div>}
       </div>
       <div className="display-lower">
       <section className="display-signature-reminder" role="note">
-        <strong>ATTENZIONE: SISTEMA SPERIMENTALE</strong>
+        <strong>SISTEMA IN TEST</strong>
         <div className="display-note-body"><div className="display-note-about">
         <p>Stiamo sperimentando un nuovo sistema digitalizzato per la gestione delle supplenze.</p>
         <p>Questo schermo si aggiorna <b>automaticamente dopo la pubblicazione</b> delle nuove sostituzioni.</p>
-        <p>Il tabellone cartaceo verrà comunque aggiornato <b>entro fine giornata</b>.<br />Grazie per la collaborazione.</p>
         </div><div className="display-note-actions">
         <p>Si ricorda di <b>firmare le supplenze svolte</b> sul tabellone cartaceo.</p>
-        <p>Usa le frecce <span className="display-arrow-keys"><kbd>←</kbd><kbd>→</kbd></span> sulla tastiera per sfogliare le pagine.</p>
-        <p>Puoi visitare questa pagina anche dal tuo cellulare, collegandoti a <b>sosticero-dalcero.pages.dev</b>.</p>
+        <p className="display-navigation">USA <span className="display-arrow-keys"><kbd>←</kbd><kbd>→</kbd></span> SULLA TASTIERA PER SFOGLIARE LE PAGINE</p>
         </div></div>
-      {pageCount > 1 && <footer className="display-footer" aria-label={`Pagina ${Math.min(page + 1, pageCount)} di ${pageCount}`}>
-        <svg className="display-countdown" viewBox="0 0 40 40" aria-hidden="true">
-          <circle className="display-countdown-track" cx="20" cy="20" r="16" />
-          <circle key={ring.cycle} className="display-countdown-fill" cx="20" cy="20" r="16" pathLength="100"
-            style={{ strokeDashoffset: ring.remaining / 150, animationDuration: `${ring.remaining}ms`, animationPlayState: paused || focused || manual ? 'paused' : 'running' }} />
-        </svg>
-        <span>Pagina <strong>{Math.min(page + 1, pageCount)}</strong> di <strong>{pageCount}</strong>{manual ? <small>MANUALE</small> : (paused || focused) && <small>In pausa</small>}</span>
-      </footer>}
+      </section>
+      <section className="display-phone" aria-label="Visualizza il tabellone sul cellulare">
+        <strong>Visualizza il tabellone sul cellulare</strong>
+        <QRCodeSVG value={publicUrl} size={120} marginSize={4} title="Codice QR per il tabellone" />
+        <a href={publicUrl}>sosticero-dalcero.pages.dev</a>
       </section>
       </div>
     </>}

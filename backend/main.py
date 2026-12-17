@@ -13,7 +13,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field, StrictInt, StrictBool, StrictStr
 from .domain import DAYS, absences, normalize_dataset, rows, candidates, manual_candidates, consultation, validate_assignment, default_availability, auto_availability, HOURS, SITES, lesson, validate_permit, CDC_NAMES
 from .storage import Store, EMPTY
-from . import backup, attachments, concurrency, auth, display, publication, teacher_access
+from . import backup, attachments, concurrency, auth, display, publication, teacher_access, confirmation
 from .hour_types import merge_types, validate_types
 from . import statistics, recovery, timetables, overrides, teacher_names, availability, receptions, paid, appointments, paid_finance, permit_context, student_groups, articulations
 from zoneinfo import ZoneInfo
@@ -442,7 +442,8 @@ def create_app(path=None, seed=None):
         for item in problems:
             item['context'] = timetables.conflict_context(history, d, item['key'], state['asg'][d][item['key']]) or timetables.context(history, state, d, item['key'], facts)
         selected = timetables.version(history, d)
-        return dict(groupReviews=student_groups.reviews(ds, state, d), campusNotices=campus_notices.groups(ds, state, d), continuousAbsences=appointments.derived(ds, d), effectiveAbsences=absences(state, d, ds), concurrency=concurrency.snapshot(state, ds, d), dataset=display, state=state, rows=rs, issues=problems, references=timetables.reference_issues(history, state, d, active=ds),
+        notices = campus_notices.groups(ds, state, d)
+        return dict(groupReviews=student_groups.reviews(ds, state, d), campusNotices=notices, confirmationStates=confirmation.statuses(state, d, notices), continuousAbsences=appointments.derived(ds, d), effectiveAbsences=absences(state, d, ds), concurrency=concurrency.snapshot(state, ds, d), dataset=display, state=state, rows=rs, issues=problems, references=timetables.reference_issues(history, state, d, active=ds),
                     recoveryRequests=recovery.request_details(state, d),
                     timetable=dict(id=selected['id'], effective=selected['effective']), autoDis={d: auto_availability(ds, state, d)})
 
@@ -1393,7 +1394,7 @@ def create_app(path=None, seed=None):
                     raise ValueError('Il rifiuto non può essere combinato con altre modifiche.')
                 old = assignments.get(e.key)
                 notice = campus_notices.groups(ds, state, e.day.isoformat()).get(e.key) if e.campus_notice else None
-                if e.key not in current_rows or not old or (not notice if e.campus_notice else old.get('t') not in ('RP', 'PAID')):
+                if e.key not in current_rows or not old or (not notice if e.campus_notice else old.get('t') not in confirmation.ACCEPTANCE_TYPES):
                     raise ValueError('Rifiuto disponibile solo per recuperi, ore a pagamento o cambi sede già assegnati.')
                 members = notice['rows'] if notice else [current_rows[e.key]]
                 teachers = presented(db, ds)['teachers']
@@ -1427,14 +1428,14 @@ def create_app(path=None, seed=None):
                 return {'ok': True, 'concurrency': concurrency.snapshot(state, ds, e.day.isoformat())}
             if 'accepted' in e.model_fields_set:
                 old = assignments.get(e.key)
-                if e.category is not None or e.accepted is None or e.value is not None or e.replace_key or e.communicated is not None or e.exceptional or not old or old.get('t') not in ('RP', 'PAID'):
+                if e.category is not None or e.accepted is None or e.value is not None or e.replace_key or e.communicated is not None or e.exceptional or not old or old.get('t') not in confirmation.ACCEPTANCE_TYPES:
                     raise ValueError('Accettata disponibile solo per recuperi permesso e ore a pagamento già registrati, senza altre modifiche.')
                 old['accepted'] = e.accepted
                 save_state(db, ds, state, [e.day.isoformat()], history=history, notice_days=[e.day.isoformat()])
                 return {'ok': True, 'concurrency': concurrency.snapshot(state, ds, e.day.isoformat())}
             if e.communicated is not None:
                 old = assignments.get(e.key)
-                if e.category is not None or e.value is not None or e.replace_key or e.exceptional or not old or (old['v'] not in ('ENTRA', 'ESCE') and old.get('t') not in ('RP', 'PAID')):
+                if e.category is not None or e.value is not None or e.replace_key or e.exceptional or not old or (old['v'] not in ('ENTRA', 'ESCE') and old.get('t') not in confirmation.ACCEPTANCE_TYPES):
                     raise ValueError('Comunicato disponibile solo per entrate, uscite, recuperi permesso e ore a pagamento già registrati.')
                 old['communicated'] = e.communicated
                 if old.get('t') == 'PAID':

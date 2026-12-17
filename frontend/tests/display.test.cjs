@@ -4,18 +4,19 @@ const { readFileSync } = require('node:fs');
 const { runInNewContext } = require('node:vm');
 const ts = require('typescript');
 
-function board(data) {
+function board(data, published = false, pages = [[[0]]]) {
   const exports = {}, times = {}, jsx = (type, props) => ({ type, props });
   runInNewContext(ts.transpileModule(readFileSync('src/timetables.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports: times });
   let stateIndex = 0;
-  const states = [{ day: '2026-10-28', data, error: false }, 0, { columns: 1, pages: [[[0]]], fits: true }];
+  const states = [{ day: '2026-10-28', data, error: false }, 0, { columns: 1, pages, fits: true }];
   runInNewContext(ts.transpileModule(readFileSync('src/Display.tsx', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText, { exports, Date, URLSearchParams, window: { location: { search: '?campus=centrale' } }, require: id => {
     if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx };
     if (id === './timetables') return times;
+    if (id === 'qrcode.react') return { QRCodeSVG: props => ({ type: 'qr', props }) };
     if (id === './display') return { romeDay: () => '2026-10-28', updateAge: minutes => minutes === 0 ? 'ora' : `${minutes} minuti fa` };
     if (id === 'react') return { useEffect() {}, useLayoutEffect() {}, useRef: () => ({ current: null }),
       useState: initial => [stateIndex < states.length ? states[stateIndex++] : (stateIndex++, initial), () => {}] };
@@ -29,9 +30,22 @@ function board(data) {
     if (typeof node.type === 'function') return walk(node.type(node.props));
     nodes.push(node); walk(node.props?.children);
   }
-  walk(exports.Display());
+  walk(exports.Display({ published }));
   return { nodes, text: text.join(' ') };
 }
+
+test('both display modes show clear instructions and the general public QR address', () => {
+  for (const published of [false, true]) {
+    const view = board({ updated: '2026-10-28T08:00:00Z', teachers: [], changes: [] }, published);
+    assert.match(view.text, /SISTEMA IN TEST/);
+    assert.match(view.text, /USA\s+←\s+→\s+SULLA TASTIERA PER SFOGLIARE LE PAGINE/);
+    assert.match(view.text, /firmare le supplenze svolte/);
+    assert.doesNotMatch(view.text, /Il tabellone cartaceo verrà comunque aggiornato/);
+    const link = view.nodes.find(n => n.type === 'a' && n.props.href === 'https://sosticero-dalcero.pages.dev');
+    assert.equal(link.props.children, 'sosticero-dalcero.pages.dev');
+    assert.equal(view.nodes.find(n => n.type === 'qr').props.value, link.props.href);
+  }
+});
 
 test('cells show all replaced names and a compact class summary uses operational times', () => {
   const result = board({ updated: '2026-10-28T08:00:00Z', teachers: [
@@ -261,9 +275,35 @@ test('assignment kind is readable inside its slot, with older snapshots still su
 test('new assignments mark the teacher and lesson while old snapshots remain unmarked', () => {
   const data = { teachers: [{ name: 'Rossi', slots: [{ period: 2, classe: '1A', room: 'A1', replaced: [], new: true }] }], changes: [], updated: new Date().toISOString() };
   const view = board(data);
-  assert.equal(view.nodes.filter(n => n.props?.className === 'display-new').length, 6);
+  assert.equal(view.nodes.filter(n => n.props?.className === 'display-new').length, 8);
   assert.match(view.text, /Ultimo aggiornamento:.*ora/);
   assert.equal(board({ ...data, updated: 'invalid', teachers: [] }).nodes.filter(n => n.props?.className === 'display-updated').length, 0);
   delete data.teachers[0].slots[0].new;
   assert.equal(board(data).nodes.filter(n => n.props?.className === 'display-new').length, 0);
+});
+
+
+test('mobile list shows every teacher and orders assignments by hour', () => {
+  const view = board({ updated: new Date().toISOString(), changes: [], teachers: [
+    { name: 'Rossi', slots: [{ period: 4, classe: '4B', room: 'A2', replaced: ['Verdi'] }, { period: 1, classe: '1A', room: '', replaced: [] }] },
+    { name: 'Bianchi', slots: [{ period: 2, classe: '2C', room: '', replaced: [] }] },
+  ] });
+  const list = view.nodes.find(n => n.props?.className === 'display-mobile-list');
+  assert.equal(list.props.children.length, 2);
+  assert.deepEqual(Array.from(list.props.children[0].props.children[1].props.children, n => n.props.children[0].props.children[0]), [1, 4]);
+});
+
+
+test('multi-page display places the seconds countdown in the header', () => {
+  const view = board({ updated: new Date().toISOString(), teachers: [], changes: [] }, false, [[[0]], [[1]]]);
+  const status = view.nodes.find(n => n.props?.className === 'display-header-status');
+  assert.equal(status.props.children[1].props.className, 'display-footer');
+  assert.match(status.props.children[1].props['aria-label'], /prossima tra 15 secondi/);
+  assert.doesNotMatch(view.text, /prossima tra/);
+});
+
+
+test('unconfirmed slots show a badge on both monitor and mobile', () => {
+  const view = board({ updated: new Date().toISOString(), changes: [], teachers: [{ name: 'Rossi', slots: [{ period: 1, classe: '1A', room: '', replaced: [], unconfirmed: true }] }] });
+  assert.equal(view.nodes.filter(n => n.props?.className === 'display-unconfirmed').length, 4);
 });

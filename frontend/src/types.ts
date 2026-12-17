@@ -49,6 +49,7 @@ export type Assignment = { note?: string; manualPaid?: boolean; v: string; t: st
 export type CampusNotice = { day: string; teacher: string; origin: string; destination: string; rows: Row[]; fingerprint: string; communicated: boolean; accepted: boolean };
 export type Data = {
   campusNotices?: Record<string, CampusNotice>;
+  confirmationStates?: Record<string, boolean>;
   continuousAbsences?: Record<string, number[]>;
   effectiveAbsences?: Record<string, number[]>;
   recoveryRequests?: Record<string, import("./RecoveryActions").RecoveryRequest>;

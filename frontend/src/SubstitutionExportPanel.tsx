@@ -33,7 +33,7 @@ export function SubstitutionExport({ data, day, initialChoice, disabled, special
       const content = projectExport(snapshot, day, choice, specialLabel);
       if (latest.current !== snapshot || unavailable.current) return;
       const pdf = generateSubstitutionPdf(content);
-      setResult({ url: URL.createObjectURL(pdf.output('blob')), filename: `supplenze-${day}-${choice === 'both' ? 'entrambe' : choice === 'centrale' ? 'centrale' : 'separata'}.pdf`, warnings: content.warnings });
+      setResult({ url: URL.createObjectURL(pdf.output('blob')), filename: `supplenze-${day}-${choice === 'both' ? 'entrambe' : choice === 'centrale' ? 'centrale' : 'succursale'}.pdf`, warnings: content.warnings });
     } catch (e) {
       if (latest.current === snapshot) setError(`Impossibile generare il PDF: ${e instanceof Error ? e.message : String(e)}`);
     } finally { setGenerating(false); }
@@ -43,7 +43,7 @@ export function SubstitutionExport({ data, day, initialChoice, disabled, special
     <div className="export-controls">
       <label>Sede da esportare <select value={choice} disabled={generating} onChange={e => { setChoice(e.target.value as CampusChoice); setResult(undefined); setError(''); }}>
         <option value="centrale">Centrale</option>
-        <option value="succursale">Separata</option>
+        <option value="succursale">Succursale</option>
         <option value="both">Entrambe (un PDF, fogli separati)</option>
       </select></label>
       <button className="ui-button ui-button-primary" type="button" disabled={disabled || !data || !choice || generating} onClick={() => void generate()}>{generating ? <Loading label="Generazione…" reserve="Genera PDF" /> : 'Genera PDF'}</button>
