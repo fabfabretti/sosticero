@@ -223,8 +223,8 @@ const data = {
 };
 const now = new SchoolDayDate();
 const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-async function loaded(over = {}, campus) {
-  const a = app(undefined, undefined, campus);
+async function loaded(over = {}, campus, confirm = () => true) {
+  const a = app(undefined, confirm, campus);
   a.render();
   a.requests.shift().resolve({ ...data, ...over });
   await settle();
@@ -232,6 +232,14 @@ async function loaded(over = {}, campus) {
 }
 const slot = a => a.render().find(n => n.props?.className === 'fill ph');
 const drawer = a => a.render().find(n => n.type === 'drawer');
+
+test('sidebar removal requires confirmation', async () => {
+  const state = { ...data.state, abs: { [todayYmd]: { a: [1, 2] } }, dis: { [todayYmd]: { b: [1] } }, cf: { [todayYmd]: { '1A': [1] } } };
+  const a = await loaded({ ...entryData, state }, undefined, () => false);
+  a.render().find(n => n.props?.['aria-label'] === 'Rimuovi Anna').props.onClick();
+  assert.equal(a.requests.length, 0);
+  assert.ok(a.render().filter(n => n.props?.className === 'n').every(n => n.type === 'span' && !n.props.onClick));
+});
 
 test('empty-hour consultation follows campus tabs and leaves real rows/counts unchanged', async () => {
   const a = await loaded();
@@ -628,9 +636,7 @@ test('permit absences lock and keep manual control payloads separate', async () 
   const update = a.requests.shift();
   assert.deepEqual(JSON.parse(update.options.body).hours, [2,4]);
   update.resolve({}); await settle(); a.requests.shift().resolve({...data,dataset:permitData.dataset,state:{...data.state,abs:{[todayYmd]:{t:[2,4]}},permessi:{[todayYmd]:{t:[2,3]}}}}); await settle();
-  a.render().find(n => n.type === 'button' && n.props?.className === 'n' && n.props.children === 'Contartase').props.onClick();
-  const allDay = a.requests.shift(); assert.deepEqual(JSON.parse(allDay.options.body).hours, [1,2,3,4,5,6,7]);
-  allDay.resolve({}); await settle(); a.requests.shift().resolve({...data,dataset:permitData.dataset,state:{...data.state,abs:{[todayYmd]:{t:[1,2,3,4,5,6,7]}},permessi:{[todayYmd]:{t:[2,3]}}}}); await settle();
+  assert.equal(a.render().find(n => n.props?.className === 'n' && n.props.children === 'Contartase').type, 'span');
   a.render().find(n => n.type === 'button' && n.props['aria-label'] === 'Rimuovi Contartase').props.onClick();
   assert.equal(JSON.parse(a.requests.shift().options.body).hours, undefined);
   const only = await loaded({ dataset: permitData.dataset, state: { ...data.state, permessi: { [todayYmd]: { t: [2] } } } });
@@ -805,7 +811,7 @@ test('availability omits classification while class entries retain it and campus
   await resolveEntry(a); assert.equal(pressed(a, 'Last minute'), false);
 });
 const groupFor = (a, teacher) => {
-  const nodes = a.render(), index = nodes.findIndex(n => n.type === 'button' && n.props.className === 'n' && n.props.children === teacher);
+  const nodes = a.render(), index = nodes.findIndex(n => n.type === 'span' && n.props.className === 'n' && n.props.children === teacher);
   return nodes.slice(0, index).filter(n => n.type === 'h2').at(-1)?.props.children;
 };
 test('sidebar combines hours once, resolves mixed classifications and allows manual reclassification', async () => {

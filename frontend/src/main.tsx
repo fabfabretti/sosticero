@@ -850,22 +850,9 @@ function Supplenze() {
       return (
         <div className="entry-row" key={g + id}>
         <div className="rw">
-          <button
-            className="n"
-            title={name(id)}
-            disabled={g === "abs" && !Object.hasOwn(entries(g), id)}
-            onClick={() =>
-              void mutate("entries", {
-                day,
-                group: g,
-                id,
-                hours: hs.length === 7 ? [] : hours,
-                site: data?.state.disSites[day]?.[id],
-              })
-            }
-          >
+          <span className="n" title={name(id)}>
             {g === "cf" ? "Classe " + name(id) : name(id)}
-          </button>
+          </span>
           {g === "cf" && <RecordInfo text={[data?.state.classAbsenceKinds?.[day]?.[id] ? ({ trip: "In gita", strike: "In sciopero", assembly: "In assemblea", planned: "Programmata", last_minute: "Last minute" } as Record<string, string>)[data.state.classAbsenceKinds[day][id]!] : "", manualNote].filter(Boolean).join("\n\n")} links={[{ label: "Apri allegato classe", id: data?.state.classAbsenceAttachments?.[day]?.[id] }]} />}
           {g === "abs" && (
             <RecordInfo text={info} links={[{ label: "Apri allegato assenza", id: data?.state.absenceAttachments?.[day]?.[id] }, { label: "Apri allegato permesso", id: data?.state.permitAttachments?.[day]?.[id] }]} />
@@ -924,7 +911,7 @@ function Supplenze() {
             className="x"
             aria-label={"Rimuovi " + name(id)}
             disabled={g === "abs" && !Object.hasOwn(entries(g), id)}
-            onClick={() => void mutate("entries", { day, group: g, id })}
+            onClick={() => { if (window.confirm(`Rimuovere ${g === "cf" ? "la classe " : ""}${name(id)}?`)) void mutate("entries", { day, group: g, id }); }}
           >
             ×
           </button>
@@ -974,25 +961,12 @@ function Supplenze() {
         hs.includes(h) ? hs.filter((x) => x !== h) : [...hs, h];
       return (
         <div className="entry-row" key={"dis" + id}><div className="rw">
-          <button
-            className="n"
-            title={name(id)}
-            disabled={!hasManual}
-            onClick={() =>
-              void mutate("entries", {
-                day,
-                group: "dis",
-                id,
-                hours: hs.length === 7 ? [] : hours,
-                site: data?.state.disSites[day]?.[id],
-              })
-            }
-          >
+          <span className="n" title={name(id)}>
             {Object.keys(reasons).length > 0 && (
               <i className="auto-dot" />
             )}
             {name(id)}
-          </button>
+          </span>
           <RecordInfo text={why} links={[{ label: "Apri allegato disposizione", id: data?.state.disAttachments?.[day]?.[id] }]} />
           <div className="hrs">
             {hours.map((h) => {
@@ -1052,7 +1026,7 @@ function Supplenze() {
             <button
               className="x"
               aria-label={"Rimuovi " + name(id)}
-              onClick={() => void mutate("entries", { day, group: "dis", id })}
+              onClick={() => { if (window.confirm(`Rimuovere ${name(id)} dalle disposizioni?`)) void mutate("entries", { day, group: "dis", id }); }}
             >
               ×
             </button>
