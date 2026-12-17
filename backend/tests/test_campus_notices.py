@@ -176,6 +176,28 @@ class NoticeAPI(unittest.TestCase):
         archive['asg'][DAY]['absent|3|1A']['campusNotice']['accepted'] = 'yes'
         self.assertEqual(self.client.post('/api/import', json=archive).status_code, 422)
 
+    def test_assignment_change_preserves_other_days_notice(self):
+        other_day = '2026-10-19'
+        for group, teacher, hours, extra in [('abs', 'absent', [3, 4], {}), ('dis', 'blank', [3, 4], {'site': 'succursale'})]:
+            self.client.post('/api/entries', json=dict(day=other_day, group=group, id=teacher, hours=hours, **extra)).raise_for_status()
+        for h in (3, 4):
+            self.client.post('/api/assignments', json=dict(day=other_day, key=f'absent|{h}|1A', value='blank')).raise_for_status()
+        key = 'absent|3|1A'
+        for field in ('communicated', 'accepted'):
+            baseline = self.client.get('/api/day/' + other_day).json()
+            refs = [concurrency.key(group, other_day, key) for group in ('asg', 'campusNotice')]
+            expected = {ref: baseline['concurrency']['records'][ref] for ref in refs}
+            self.client.post('/api/assignments', json=dict(day=other_day, key=key, campus_notice=True, expected=expected, **{field: True})).raise_for_status()
+        self.toggle('communicated').raise_for_status()
+        self.toggle('accepted').raise_for_status()
+        self.client.post('/api/assignments', json=dict(day=DAY, key='absent|4|1A', value=None)).raise_for_status()
+        changed = self.data()['campusNotices'][key]
+        other = self.client.get('/api/day/' + other_day).json()['campusNotices'][key]
+        self.assertFalse(changed['communicated'])
+        self.assertFalse(changed['accepted'])
+        self.assertTrue(other['communicated'])
+        self.assertTrue(other['accepted'])
+
     def test_stale_status_and_membership_are_atomic(self):
         baseline = self.data()
         self.assertEqual(self.toggle('communicated').status_code, 200)

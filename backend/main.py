@@ -288,12 +288,12 @@ def create_app(path=None, seed=None):
         attribution.migrate(state, *identities.authors())
         return state
 
-    def save_state(db, ds, state, days, revalidate=False, *, history=None):
+    def save_state(db, ds, state, days, revalidate=False, *, history=None, notice_days=None):
         if history is None:
             history = read_history(db)
         resolve = timetables.resolver(history) if history else None
-        for day in state['asg']:
-            if not any('campusNotice' in assignment for assignment in state['asg'][day].values()):
+        for day in state['asg'] if notice_days is None else notice_days:
+            if not any('campusNotice' in assignment for assignment in state['asg'].get(day, {}).values()):
                 continue
             campus_notices.reconcile(resolve(day) if resolve else ds, state, day)
         facts = store.read(db, 'statistics', statistics.empty())
@@ -1348,9 +1348,9 @@ def create_app(path=None, seed=None):
     def assign(e: Assignment, request: Request):
         with store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            ds, state = load(db, e.day.isoformat())
-            current_rows = {r['k']: r for r in rows(ds, state, e.day.isoformat())}
             history = read_history(db)
+            ds, state = load(db, e.day.isoformat(), history=history)
+            current_rows = {r['k']: r for r in rows(ds, state, e.day.isoformat())}
             facts = store.read(db, 'statistics', statistics.empty())
             for key in filter(None, (e.key, e.replace_key)):
                 row = current_rows.get(key)
@@ -1387,7 +1387,7 @@ def create_app(path=None, seed=None):
                     teacher = assignments[row['k']]['v']
                     refusals.record(state, e.day.isoformat(), row['k'], teacher, teachers[teacher]['name'])
                     assignments.pop(row['k'])
-                save_state(db, ds, state, [e.day.isoformat()], revalidate=True)
+                save_state(db, ds, state, [e.day.isoformat()], revalidate=True, history=history, notice_days=[e.day.isoformat()])
                 return {'ok': True, 'concurrency': concurrency.snapshot(state, ds, e.day.isoformat())}
             if e.campus_notice:
                 notice = campus_notices.groups(ds, state, e.day.isoformat()).get(e.key)
@@ -1398,7 +1398,7 @@ def create_app(path=None, seed=None):
                 metadata[fields[0]] = getattr(e, fields[0])
                 for row in notice['rows']:
                     assignments[row['k']]['campusNotice'] = dict(metadata)
-                save_state(db, ds, state, [e.day.isoformat()])
+                save_state(db, ds, state, [e.day.isoformat()], history=history, notice_days=[e.day.isoformat()])
                 return {'ok': True, 'concurrency': concurrency.snapshot(state, ds, e.day.isoformat())}
             if 'notified' in e.model_fields_set:
                 old = assignments.get(e.key)
@@ -1406,14 +1406,14 @@ def create_app(path=None, seed=None):
                     raise ValueError('Avvisato disponibile solo per assegnazioni a pagamento registrate.')
                 old['notified'] = e.notified
                 old['communicated'] = e.notified
-                save_state(db, ds, state, [e.day.isoformat()])
+                save_state(db, ds, state, [e.day.isoformat()], history=history, notice_days=[e.day.isoformat()])
                 return {'ok': True, 'concurrency': concurrency.snapshot(state, ds, e.day.isoformat())}
             if 'accepted' in e.model_fields_set:
                 old = assignments.get(e.key)
                 if e.category is not None or e.accepted is None or e.value is not None or e.replace_key or e.communicated is not None or e.exceptional or not old or old.get('t') not in ('RP', 'PAID'):
                     raise ValueError('Accettata disponibile solo per recuperi permesso e ore a pagamento già registrati, senza altre modifiche.')
                 old['accepted'] = e.accepted
-                save_state(db, ds, state, [e.day.isoformat()])
+                save_state(db, ds, state, [e.day.isoformat()], history=history, notice_days=[e.day.isoformat()])
                 return {'ok': True, 'concurrency': concurrency.snapshot(state, ds, e.day.isoformat())}
             if e.communicated is not None:
                 old = assignments.get(e.key)
@@ -1422,7 +1422,7 @@ def create_app(path=None, seed=None):
                 old['communicated'] = e.communicated
                 if old.get('t') == 'PAID':
                     old['notified'] = e.communicated
-                save_state(db, ds, state, [e.day.isoformat()])
+                save_state(db, ds, state, [e.day.isoformat()], history=history, notice_days=[e.day.isoformat()])
                 return {'ok': True, 'concurrency': concurrency.snapshot(state, ds, e.day.isoformat())}
             if e.replace_key:
                 if e.replace_key == e.key or e.replace_key not in assignments or e.key in assignments or e.value is None:
@@ -1449,7 +1449,7 @@ def create_app(path=None, seed=None):
                                               paidContext=dict(site=row['sede'], room=row['aula'], **{'class': row['c']}))
                     paid_finance.price(assignments[e.key], ds['teachers'], store.read(db, 'paidFinance', paid_finance.empty()))
             recovery.validate(state)
-            save_state(db, ds, state, [e.day.isoformat()], revalidate=True)
+            save_state(db, ds, state, [e.day.isoformat()], revalidate=True, history=history, notice_days=[e.day.isoformat()])
             saved = assignments.get(e.key, {})
             budget_warning = paid_finance.warning(state, store.read(db, 'paidFinance', paid_finance.empty()), saved.get('paidContext', {}).get('site')) if saved.get('t') == 'PAID' else None
         return {'ok': True, 'concurrency': concurrency.snapshot(state, ds, e.day.isoformat()), 'warning': budget_warning}
