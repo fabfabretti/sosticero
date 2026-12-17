@@ -1326,16 +1326,6 @@ function Supplenze() {
               ))}
             </tbody>
           </table>
-          <p className="note">
-            Ore libere utilizzabili come RP solo con permessi da recuperare entro scadenza.
-            Prima i docenti della stessa sede: A disposizione, poi POT. Seguono A disposizione e POT dell’altra sede.
-            Priorità: compresenze nella classe; ingresso/uscita; disponibilità e DI.S;
-            POT e altri tipi disponibili nella stessa sede; dirigente e UTC/UTS nella stessa sede;
-            tipi disponibili in altra sede; sede da verificare; recuperi permesso favorevoli; disponibilità a pagamento (meno ore a pagamento prima); altri recuperi permesso;
-            impegni presso questa scuola utilizzabili solo in caso di necessità; scoperta.
-            A parità di priorità: insegna nella classe o la stessa CDC, meno ore oggi, meno ore totali.
-            Le opzioni manuali e gli spostamenti richiedono verifica.
-          </p>
           <SubstitutionExport key={`${day}-${filter}`} initialChoice={filter === "centrale" || filter === "succursale" ? filter : "both"} data={data} day={day} disabled={busy || !ready || loadedDay !== day} specialLabel={key => entryExitCellLabel(key, data?.state.asg[day] || {})} />
           </div>
         </main>
