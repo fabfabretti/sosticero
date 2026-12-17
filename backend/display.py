@@ -16,11 +16,11 @@ def project(dataset, state, day, campus):
             continue
         if row['sede'] != campus:
             continue
-        teacher = dataset['teachers'].get(assignment['v'])
+        teacher = {'name': 'Dirigente'} if assignment['v'] == 'DIR' else dataset['teachers'].get(assignment['v'])
         if assignment['v'] in ('ENTRA', 'ESCE'):
             changes.setdefault((row.get('label', row['c']), assignment['v']), []).append(row['h'])
             continue
-        if assignment['v'] in ('DIR', 'UNCOVERED'):
+        if assignment['v'] == 'UNCOVERED':
             continue
         if not teacher:
             incomplete = True

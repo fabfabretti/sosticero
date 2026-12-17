@@ -69,7 +69,7 @@ class DisplayTest(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), before)
 
     def test_other_campus_special_actions_orphans_and_unknown_campus(self):
-        for special in ('ENTRA', 'ESCE', 'DIR', 'UNCOVERED'):
+        for special in ('ENTRA', 'ESCE', 'UNCOVERED'):
             state = copy.deepcopy(self.state)
             for a in state['asg'][DAY].values():
                 a['v'] = special
@@ -87,6 +87,16 @@ class DisplayTest(unittest.TestCase):
         self.ds['lessons']['absent|lun|2']['site'] = None
         self.save()
         self.assertEqual(self.get().json()['teachers'], [])
+
+    def test_dirigente_assignments_are_grouped_and_scoped_to_campus(self):
+        for assignment in self.state['asg'][DAY].values():
+            assignment.update(v='DIR', t='DIR')
+        result = project(self.ds, self.state, DAY, 'centrale')
+        self.assertEqual(result['teachers'], [dict(name='Dirigente', slots=[
+            dict(period=2, classe='1A', room='A12', kind='DIR', replaced=['absent']),
+            dict(period=2, classe='2A', room='Aula n.d.', kind='DIR', replaced=['support'])])])
+        self.assertFalse(result['incomplete'])
+        self.assertEqual(project(self.ds, self.state, DAY, 'succursale')['teachers'], [])
 
     def test_validation_authentication_and_no_public_writes(self):
         for url in ('/api/display', '/api/display?campus=both', '/api/display?campus=../export'):
