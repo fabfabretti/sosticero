@@ -480,4 +480,7 @@
 .manual-assignment-trigger { margin: 12px 20px; }
 
 .supplenze .refusal-note { display: block; margin: 6px 0; color: var(--ui-danger); font-size: 12px; line-height: 1.5; }
+.supplenze .refusal-note button { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.supplenze .refusal-note button:hover:not(:disabled), .supplenze .refusal-note button:focus-visible { text-decoration: line-through; }
+.supplenze .refusal-note button:disabled { cursor: default; }
 .supplenze .communicated button.refuse { color: var(--ui-danger); }

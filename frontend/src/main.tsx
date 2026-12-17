@@ -1280,7 +1280,10 @@ function Supplenze() {
                               : "Scegli il supplente"}
                             <small>{assigned[r.k]?.v === "UNCOVERED" ? "Nessun supplente trovato" : (assigned[r.k]?.t === "SPECIAL" ? "" : (assigned[r.k]?.t === "PAID" ? "A pagamento" : assigned[r.k]?.t === "MANUAL" ? "Manuale" : assigned[r.k]?.t === "CP" ? "Compresenza - POT" : assigned[r.k]?.t === "CA" ? "Compresenza - ALF" : assigned[r.k]?.t === "CG" ? "Compresenza articolazione" : assigned[r.k]?.t))}</small>
                           </button>
-                          {!!data?.state.substitutionRefusals?.[day]?.[r.k]?.length && <small className="refusal-note">Ha già rifiutato: {data.state.substitutionRefusals[day][r.k].map(refusal => data.dataset.teachers[refusal.teacher]?.name || refusal.name).join(", ")}</small>}
+                          {!!data?.state.substitutionRefusals?.[day]?.[r.k]?.length && <small className="refusal-note">Ha già rifiutato: {data.state.substitutionRefusals[day][r.k].map((refusal, index) => {
+                            const label = data.dataset.teachers[refusal.teacher]?.name || refusal.name;
+                            return <span key={refusal.teacher}>{index > 0 && ", "}<button type="button" disabled={busy || !ready || !canAssign(r.sede)} title={`Rimuovi il rifiuto di ${label}`} aria-label={`Rimuovi il rifiuto di ${label}`} onClick={() => { if (window.confirm(`Rimuovere il rifiuto di ${label} per ${r.label || r.c}, ${r.h}ª ora del ${italianDate(day)}?`)) void mutate("assignments", { day, key: r.k, remove_refusal: refusal.teacher }); }}>{label}</button></span>;
+                          })}</small>}
                           {assigned[r.k]?.note && <p className="sub">{assigned[r.k].note}</p>}
                           {assignmentIssues[r.k] && <p id={`assignment-issue-${r.k}`} className="ui-notice ui-notice-error" role="alert">Da riassegnare: {assignmentIssues[r.k]}</p>}
                           {loadedDay === day && assigned[r.k]?.t === "D" && data?.campusNotices?.[r.k] && <CampusNoticeActions key={`${day}|${r.k}|${assigned[r.k].v}`} notice={data.campusNotices[r.k]} recipientName={name(assigned[r.k].v)} signature={account?.name || ""} busy={busy} canAssign={canAssign(r.sede)}

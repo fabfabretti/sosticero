@@ -1568,12 +1568,28 @@ test('refusal sends preconditions and leaves history visible after release and r
     const released = { ...response, dataset: { ...response.dataset, teachers: { ...response.dataset.teachers, t: { id: 't', name: 'Bianchi' } } }, campusNotices: {}, state: { ...response.state, asg: {}, substitutionRefusals: history } };
     a.requests.shift().resolve(released); await settle();
     const note = a.render().find(n => n.props.className === 'refusal-note');
-    assert.match(JSON.stringify(note.props.children), /Rossi, Bianchi/);
+    assert.deepEqual(a.render().filter(n => n.type === 'button' && n.props['aria-label']?.startsWith('Rimuovi il rifiuto')).map(n => n.props.children), ['Rossi', 'Bianchi']);
     assert.ok(!JSON.stringify(note.props.children).includes('Other day'));
     assert.equal(a.render().find(n => n.type === type), undefined);
     const replacement = await loaded({ ...released, state: { ...released.state, asg: { [todayYmd]: { [row.k]: { v: 't', t: 'POT' } } } } });
-    assert.match(JSON.stringify(replacement.render().find(n => n.props.className === 'refusal-note').props.children), /Rossi, Bianchi/);
+    assert.deepEqual(replacement.render().filter(n => n.type === 'button' && n.props['aria-label']?.startsWith('Rimuovi il rifiuto')).map(n => n.props.children), ['Rossi', 'Bianchi']);
   }
+});
+
+test('refusal name asks before removing and uses row preconditions', async () => {
+  let confirmed = false;
+  const a = app(undefined, () => confirmed);
+  const history = { [todayYmd]: { [row.k]: [{ teacher: 'missing', name: 'Rossi' }, { teacher: 't', name: 'Old' }] } };
+  const fixture = { ...data, dataset: { ...data.dataset, teachers: { t: { id: 't', name: 'Bianchi' } } }, state: { ...data.state, substitutionRefusals: history }, concurrency: { records: { [`asg|${todayYmd}|${row.k}`]: 'token' }, dates: {} } };
+  a.render(); a.requests.shift().resolve(fixture); await settle();
+  const button = () => a.render().find(n => n.props?.['aria-label'] === 'Rimuovi il rifiuto di Rossi');
+  button().props.onClick(); assert.equal(a.requests.length, 0);
+  confirmed = true; button().props.onClick();
+  const request = a.requests.shift(), body = JSON.parse(request.options.body);
+  assert.equal(body.remove_refusal, 'missing'); assert.equal(body.expected[`asg|${todayYmd}|${row.k}`], 'token');
+  assert.equal(button().props.disabled, true);
+  request.resolve({ detail: 'Errore' }, false); await settle();
+  assert.ok(a.render().some(n => n.props?.role === 'alert' && JSON.stringify(n.props.children).includes('Errore')));
 });
 
 test('manual permit recovery can be edited and shown beside a linked substitution', async () => {

@@ -69,6 +69,7 @@ class Assignment(ConditionalWrite):
     category: StrictStr | None = None
     campus_notice: StrictBool = False
     refused: StrictBool = False
+    remove_refusal: StrictStr | None = None
     notified: StrictBool | None = None
     accepted: StrictBool | None = None
     communicated: StrictBool | None = None
@@ -1368,6 +1369,22 @@ def create_app(path=None, seed=None):
             if e.replace_key:
                 references.append(concurrency.key('asg', e.day.isoformat(), e.replace_key))
             concurrency.check(e.expected, concurrency.snapshot(state, ds, e.day.isoformat()), references)
+            if 'remove_refusal' in e.model_fields_set:
+                if not e.remove_refusal or any(field in e.model_fields_set for field in ('value', 'category', 'replace_key', 'note', 'notified', 'accepted', 'communicated', 'exceptional', 'refused', 'campus_notice')):
+                    raise ValueError('Rimozione rifiuto non valida.')
+                entries = state['substitutionRefusals'].get(e.day.isoformat(), {})
+                records = entries.get(e.key, [])
+                remaining = [record for record in records if record['teacher'] != e.remove_refusal]
+                if len(remaining) == len(records):
+                    raise ValueError('Rifiuto non presente.')
+                if remaining:
+                    entries[e.key] = remaining
+                else:
+                    entries.pop(e.key)
+                    if not entries:
+                        state['substitutionRefusals'].pop(e.day.isoformat())
+                save_state(db, ds, state, [], history=history, notice_days=[])
+                return {'ok': True, 'concurrency': concurrency.snapshot(state, ds, e.day.isoformat())}
             assignments = state['asg'].setdefault(e.day.isoformat(), {})
             if 'refused' in e.model_fields_set and not e.refused:
                 raise ValueError('Il rifiuto deve essere confermato come azione.')

@@ -17,6 +17,30 @@ class RefusalAPI(RecoveryTest):
     def refuse(self, **kw):
         return self.client.post('/api/assignments', json=dict(day=DAY, key=self.key, refused=True, **kw))
 
+    def test_remove_history_is_scoped_authorized_and_concurrent(self):
+        self.assign(1).raise_for_status()
+        self.refuse().raise_for_status()
+        archive = self.client.get('/api/export').json()
+        archive['substitutionRefusals'][DAY][self.key].append(dict(teacher='retired', name='Retired'))
+        self.client.post('/api/import', json=archive).raise_for_status()
+        self.assign(1, 'normal').raise_for_status()
+        before = self.client.get('/api/export').json()
+        token = self.client.get('/api/day/' + DAY).json()['concurrency']['records'][f'asg|{DAY}|{self.key}']
+        payload = dict(day=DAY, key=self.key, remove_refusal='rp')
+        other = TestClient(create_app(self.path), campus='succursale')
+        self.addCleanup(other.close)
+        self.assertEqual(other.post('/api/assignments', json=payload).status_code, 403)
+        self.assertEqual(self.client.post('/api/assignments', json={**payload, 'value': None}).status_code, 422)
+        self.client.post('/api/assignments', json=payload).raise_for_status()
+        after = self.client.get('/api/export').json()
+        self.assertEqual(after['asg'], before['asg'])
+        self.assertEqual(after['substitutionRefusals'][DAY][self.key], [dict(teacher='retired', name='Retired')])
+        self.assertEqual(self.client.post('/api/assignments', json={**payload, 'remove_refusal': 'retired', 'expected': {f'asg|{DAY}|{self.key}': token}}).status_code, 409)
+        self.assertEqual(self.client.post('/api/assignments', json=payload).status_code, 422)
+        restarted = TestClient(create_app(self.path))
+        self.addCleanup(restarted.close)
+        self.assertEqual(restarted.get('/api/export').json()['substitutionRefusals'], after['substitutionRefusals'])
+
     def test_release_recovery_history_reassign_and_restart(self):
         self.assign(1).raise_for_status()
         self.client.post('/api/assignments', json=dict(day=DAY, key=self.key, accepted=True)).raise_for_status()
@@ -111,6 +135,10 @@ class GroupRefusalAPI(NoticeAPI):
         for h in (3, 4):
             self.assertEqual(data['state']['substitutionRefusals'][DAY][f'absent|{h}|1A'][0]['teacher'], 'blank')
         self.assertEqual(data['campusNotices'], {})
+        self.client.post('/api/assignments', json=dict(day=DAY, key='absent|3|1A', remove_refusal='blank')).raise_for_status()
+        history = self.data()['state']['substitutionRefusals'][DAY]
+        self.assertNotIn('absent|3|1A', history)
+        self.assertEqual(history['absent|4|1A'][0]['teacher'], 'blank')
 
     def test_group_stale_member_and_rollback(self):
         baseline = self.data()
