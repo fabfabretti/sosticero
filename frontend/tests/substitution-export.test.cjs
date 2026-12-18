@@ -156,18 +156,18 @@ test('availability is a wrapping comma-separated list and period borders are thi
 });
 
 
-test('POT compresence retains its distinct label in PDF projection', () => {
+test('POT coverage retains its type in PDF projection', () => {
   const data = fixture();
-  data.state.asg[day]['absent|2|1A'] = { v: 'pot', t: 'CP', c: '1A' };
-  assert.equal(project(data, 'centrale').sheets[0].rows[0].type, 'Compresenza - POT');
-  assert.equal(load('src/stats-report.ts').typeNames.CP, 'Compresenza - POT');
+  data.state.asg[day]['absent|2|1A'] = { v: 'pot', t: 'POT', c: '1A' };
+  assert.equal(project(data, 'centrale').sheets[0].rows[0].type, 'POT');
 });
 
-test('ALF compresence retains its distinct label in PDF projection and statistics', () => {
+test('ALF family coverage uses the same label in PDF projection and statistics', () => {
   const data = fixture();
-  data.state.asg[day]['absent|2|1A'] = { v: 'pot', t: 'CA', c: '1A' };
-  assert.equal(project(data, 'centrale').sheets[0].rows[0].type, 'Compresenza - ALF');
-  assert.equal(load('src/stats-report.ts').typeNames.CA, 'Compresenza - ALF');
+  data.typeLabels = { ALF: 'POT/ALF' };
+  data.state.asg[day]['absent|2|1A'] = { v: 'pot', t: 'ALF', c: '1A' };
+  assert.equal(project(data, 'centrale').sheets[0].rows[0].type, 'POT/ALF');
+  assert.equal(load('src/stats-report.ts').coverageName('ALF', data.typeLabels), 'POT/ALF');
 });
 
 

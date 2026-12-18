@@ -8,7 +8,7 @@ from backend.tests.client import TestClient
 from backend.main import create_app
 from backend.storage import Store, EMPTY
 from backend.domain import normalize_dataset, candidates, rows
-from backend import recovery, backup
+from backend import recovery, backup, auth
 
 DAY = '2026-10-12'
 
@@ -55,6 +55,45 @@ class RecoveryTest(unittest.TestCase):
             self.assertEqual(len(recovery.eligible(ledger, 'rp', day)), expected)
         _, balances = recovery.summary(self.client.get('/api/export').json(), '2026-12-06')
         self.assertEqual(balances['rp'], dict(remaining=1, expired=1, eligible=0))
+
+    def test_expired_recovery_setting_and_saved_assignment(self):
+        self.client.post('/api/permessi', json=dict(day='2026-10-05', id='rp', hours=None)).raise_for_status()
+        self.permit('2026-07-06')
+        self.assertNotIn('rp', [c['id'] for c in self.cs(1)])
+
+        self.client.post('/api/recovery-settings', json={'showExpired': True}).raise_for_status()
+        candidate = next(c for c in self.cs(1) if c['id'] == 'rp')
+        self.assertTrue(candidate['expiredRecovery'])
+        self.assign(1).raise_for_status()
+        self.client.post('/api/recovery-settings', json={'showExpired': False}).raise_for_status()
+        self.assign(1).raise_for_status()
+        archive = self.client.get('/api/export').json()
+        self.assertTrue(archive['asg'][DAY]['absent|1|1A']['expiredRecovery'])
+        self.client.post('/api/import', json=archive).raise_for_status()
+        self.assign(1, None).raise_for_status()
+        self.assertNotIn('rp', [c['id'] for c in self.cs(1)])
+
+    def test_expired_recovery_order_and_competing_assignments(self):
+        self.permit('2026-07-06')
+        self.client.post('/api/recovery-settings', json={'showExpired': True}).raise_for_status()
+        candidate = next(c for c in self.cs(1) if c['id'] == 'rp')
+        self.assertFalse(candidate['expiredRecovery'])
+        self.client.post('/api/permessi', json=dict(day='2026-10-05', id='rp', hours=None)).raise_for_status()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda h: self.assign(h).status_code, [1, 4]))
+        self.assertEqual(sorted(results), [200, 422])
+
+    def test_expired_recovery_setting_permissions_and_persistence(self):
+        self.assertEqual(auth.policy('/api/recovery-settings', 'POST'), 'admin')
+        self.assertEqual(self.client.get('/api/recovery-settings').json()['showExpired'], False)
+        self.assertEqual(self.client.post('/api/recovery-settings', json={'showExpired': 'true'}).status_code, 422)
+        self.client.post('/api/recovery-settings', json={'showExpired': True}).raise_for_status()
+        self.assertTrue(TestClient(create_app(self.path)).get('/api/recovery-settings').json()['showExpired'])
+        archive = self.client.get('/api/export').json()
+        self.assertTrue(archive['showExpiredRecoveries'])
+        self.client.post('/api/recovery-settings', json={'showExpired': False}).raise_for_status()
+        self.client.post('/api/import', json=archive).raise_for_status()
+        self.assertTrue(self.client.get('/api/recovery-settings').json()['showExpired'])
 
     def test_ranking_and_restrictions(self):
         self.permit('2026-10-05', 'bottom')
@@ -189,13 +228,14 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(self.register()['recoveries']['2026-10-05']['rp']['recovered'], 0)
 
     def test_activity_hours_make_recovery_convenient(self):
-        for activity in ('PE', 'POT', 'ALF', 'RIT', 'UTS', 'UTC'):
+        for activity in ('PE', 'POT', 'ALF', 'RIT', 'CPO', 'UTS', 'UTC'):
             with self.subTest(activity=activity):
                 raw = copy.deepcopy(self.raw)
                 raw['orario'] = [l for l in raw['orario'] if l['docente'] != 'rp']
                 raw['orario'].extend(dict(docente='rp', giorno='lun', ora=h, classi=[],
                                          sede='centrale', attivita_originale=activity) for h in (2, 5))
                 ds = normalize_dataset(raw)
+                ds['_hourTypes'] = {'code:' + activity: {'potFamily': True}} if activity not in ('POT', 'UTS', 'UTC') else {}
                 state = self.client.get('/api/export').json()
                 def candidate(h):
                     row = next(r for r in rows(ds, state, DAY) if r['h'] == h)

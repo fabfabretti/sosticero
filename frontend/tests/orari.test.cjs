@@ -652,7 +652,7 @@ test('overlap warning can be reviewed and confirmed without removing commitments
 
 test('hour type uses searchable keyboard suggestions and applies the new type policy', async () => {
   const data = structuredClone(orari);
-  data.hourTypes = types.types;
+  data.hourTypes = { ...types.types, 'code:ALF': { label: 'ALF', color: 'blue', available: false, visible: false, school: true } };
   data.dataset.lessons['a|mar|2'].disabled = true;
   let submitted;
   const s = await loaded(async (url, body) => {

@@ -1,7 +1,7 @@
 """Personal identities and dated cattedra ownership; no storage side effects."""
 from copy import deepcopy
 from datetime import date, timedelta
-from .hour_types import activity_codes
+from .hour_types import activity_codes, pot_family
 
 
 def empty():
@@ -93,7 +93,7 @@ def validate(document, history):
         raise ValueError('Anagrafica o periodi di supplenza non validi.') from None
 
 
-def resolve(ds, document, day):
+def resolve(ds, document, day, policies=None):
     if document == empty(): return ds
     # Lessons are copied while remapping below; copying them here repeats most work.
     result = deepcopy({k: v for k, v in ds.items() if k != 'lessons'})
@@ -130,12 +130,11 @@ def resolve(ds, document, day):
         if r:
             original = mapping.get(source, source)
             teachers[person].update(retired=False, replaces=original, staffingPeriod=r)
-            if 'activityHours' in r and activity_codes(l):
-                if slot in r['activityHours']:
-                    value['disabled'] = r['activityHours'][slot]
-            elif 'POT' in activity_codes(l):
+            if slot in r.get('activityHours', {}) and activity_codes(l):
+                value['disabled'] = r['activityHours'][slot]
+            elif any(pot_family(c, policies) for c in activity_codes(l)):
                 excluded[f'{person}|{slot}'] = deepcopy(l)
-                codes = [c for c in activity_codes(l) if c != 'POT']
+                codes = [c for c in activity_codes(l) if not pot_family(c, policies)]
                 if not codes: continue
                 value.update(activities=codes, special=next((c for c in codes if c in ('UTC', 'UTS', 'DIS')), ''), activityLabels=codes)
         target = f'{person}|{slot}'
@@ -276,7 +275,7 @@ def preview(history, state, facts, document, day):
                 codes = activity_codes(lesson)
                 if source != appointment['source'] or not codes or slot.split('|')[0] not in ('lun','mar','mer','gio','ven'):
                     continue
-                disabled = appointment.get('activityHours', {}).get(slot, bool(lesson.get('disabled') or ('activityHours' not in appointment and 'POT' in codes)))
+                disabled = appointment.get('activityHours', {}).get(slot, bool(lesson.get('disabled') or any(pot_family(c, proposed.get('_hourTypes', {})) for c in codes)))
                 if slot not in slots:
                     slots[slot] = dict(slot=slot, codes=[], disabled=disabled)
                 slots[slot]['codes'] = sorted(set(slots[slot]['codes']) | set(codes))

@@ -115,6 +115,29 @@ class CandidateOrderingTest(unittest.TestCase):
         self.rules['derived:itp']['visible'] = False
         self.assertNotIn('co', {c['id'] for c in self.choices()})
 
+    def test_saved_itp_other_class_remains_valid_when_policy_changes(self):
+        self.ds['lessons']['co|lun|2']['classes'] = ['2A']
+        assignment = validate_assignment(self.ds, self.state, DAY, self.row['k'], 'co', self.rules, exceptional=True)
+        self.assertEqual(assignment['t'], 'TC')
+        self.state['asg'][DAY] = {self.row['k']: assignment}
+        self.rules['derived:itp']['visible'] = False
+        validate_assignment(self.ds, self.state, DAY, self.row['k'], 'co', self.rules, exceptional=True, saved=True)
+        validate_assignment(self.ds, self.state, DAY, self.row['k'], 'co', self.rules, saved=True)
+        self.state['abs'][DAY]['co'] = [2]
+        with self.assertRaisesRegex(ValueError, 'Assente'):
+            validate_assignment(self.ds, self.state, DAY, self.row['k'], 'co', self.rules, exceptional=True, saved=True)
+
+    def test_saved_support_other_class_remains_valid_when_policy_changes(self):
+        self.rules['derived:support']['available'] = True
+        assignment = validate_assignment(self.ds, self.state, DAY, self.row['k'], 'support', self.rules)
+        self.assertEqual(assignment['t'], 'TC')
+        self.state['asg'][DAY] = {self.row['k']: assignment}
+        self.rules['derived:support']['visible'] = False
+        validate_assignment(self.ds, self.state, DAY, self.row['k'], 'support', self.rules, saved=True)
+        self.state['abs'][DAY]['support'] = [2]
+        with self.assertRaisesRegex(ValueError, 'Assente'):
+            validate_assignment(self.ds, self.state, DAY, self.row['k'], 'support', self.rules, saved=True)
+
     def test_grouped_row_cdc_uses_selected_owner(self):
         self.state['abs'][DAY]['co'] = [2]
         self.ds['teachers']['absent']['classe_concorso'] = 'A041'

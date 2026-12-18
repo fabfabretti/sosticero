@@ -306,14 +306,13 @@ class OverrideApiTest(unittest.TestCase):
         data['cells']['lun|2'].update(classes=['1A'], disabled=True)
         self.save(data)
         choice = next(c for c in self.candidates() if c['id'] == 'pot')
-        self.assertEqual(choice['ty'], 'CP')
-        self.assertEqual(choice['typeLabel'], 'Compresenza - POT · Ora disabilitata')
+        self.assertEqual(choice['ty'], 'activity:POT')
+        self.assertEqual(choice['typeLabel'], 'Compresenza POT · Ora disabilitata')
         self.assertTrue(choice['exceptional'])
         self.client.post('/api/assignments', json=dict(day=DAY, key='absent|2|1A', value='pot', exceptional=True)).raise_for_status()
-        self.assertEqual(self.client.get('/api/export').json()['asg'][DAY]['absent|2|1A']['t'], 'CP')
+        self.assertEqual(self.client.get('/api/export').json()['asg'][DAY]['absent|2|1A']['t'], 'activity:POT')
         report = self.client.get('/api/stats', params=dict(period='custom', start=DAY, end=DAY)).json()
-        self.assertEqual(report['types']['CP'], 1)
-        self.assertNotIn('POT', report['types'])
+        self.assertEqual(report['types']['POT'], 1)
         self.client.post('/api/assignments', json=dict(day=DAY, key='absent|2|1A', value=None)).raise_for_status()
         self.client.post('/api/entries', json=dict(day=DAY, group='cf', id='1A', hours=[2])).raise_for_status()
         from backend.domain import auto_availability, eligibility
@@ -325,7 +324,7 @@ class OverrideApiTest(unittest.TestCase):
         self.assertNotIn('pot', auto_availability(ds, state, DAY))
         row = dict(k='support|2|2A', ids=['support'], h=2, c='2A', sede='centrale', aula=None)
         c = eligibility(ds, state, DAY, row, ds['teachers']['pot'], merge_types(ds, {}))
-        self.assertEqual(c['ty'], 'POT')
+        self.assertEqual(c['ty'], 'activity:POT')
         self.assertTrue(c['exceptional'])
 
     def test_pot_absence_rows_and_hard_restrictions(self):
@@ -349,7 +348,7 @@ class OverrideApiTest(unittest.TestCase):
         state['abs'][DAY]['pot'] = [2]
         self.assertEqual(eligibility(ds, state, DAY, row, ds['teachers']['pot'], policies)['why'], 'Assente')
         state['abs'][DAY].pop('pot')
-        state['asg'][DAY] = {'support|2|2A': dict(v='pot', t='CP', c='2A')}
+        state['asg'][DAY] = {'support|2|2A': dict(v='pot', t='POT', c='2A')}
         self.assertIn('Già assegnato', eligibility(ds, state, DAY, row, ds['teachers']['pot'], policies)['why'])
         row['c'] = '2A'
         self.assertTrue(eligibility(ds, state, DAY, row, ds['teachers']['pot'], policies)['exceptional'])
@@ -363,7 +362,7 @@ class OverrideApiTest(unittest.TestCase):
         reset = self.draft(); reset['reset'] = True
         self.save(reset)
         self.assertEqual(self.orari()['dataset']['lessons']['pot|lun|2']['classes'], [])
-        self.assertEqual(self.client.get('/api/export').json()['asg'][DAY]['absent|2|1A']['t'], 'CP')
+        self.assertEqual(self.client.get('/api/export').json()['asg'][DAY]['absent|2|1A']['t'], 'activity:POT')
         data = self.draft()
         data['cells']['lun|2'].update(classes=['1A'], disabled=True)
         self.save(data)
@@ -375,7 +374,7 @@ class OverrideApiTest(unittest.TestCase):
         response.raise_for_status()
         self.assertTrue(any(r['review'] for r in response.json()['impact']['overrides']))
         self.assertEqual(self.orari('2026-10-26')['dataset']['lessons']['pot|lun|2']['classes'], [])
-        self.assertEqual(self.client.get('/api/export').json()['asg'][DAY]['absent|2|1A']['t'], 'CP')
+        self.assertEqual(self.client.get('/api/export').json()['asg'][DAY]['absent|2|1A']['t'], 'activity:POT')
 
     def test_pot_campus_edit_and_future_override_deletion(self):
         data = self.draft(start='2099-10-19')
@@ -399,16 +398,29 @@ class OverrideApiTest(unittest.TestCase):
         raw = fixture(); raw['orario'][3]['attivita_originale'] = 'ALF'
         import_version(self.client, raw, '2026-10-19').raise_for_status()
         day = '2026-10-19'
-        self.client.post('/api/hour-types', json=dict(id='code:ALF', available=True, visible=True, school=True)).raise_for_status()
+        self.client.post('/api/hour-types', json=dict(id='code:ALF', available=True, visible=True, school=True, potFamily=True)).raise_for_status()
         self.entry(day)
         data = self.draft(start=day)
         data['cells']['lun|2'].update(classes=['1A'], disabled=True, site='centrale')
         self.save(data)
         choices = {c['id']: c for c in self.candidates(day)}
-        self.assertEqual(choices['pot']['typeLabel'], 'Compresenza - ALF · Ora disabilitata')
+        self.assertEqual(choices['pot']['typeLabel'], 'Compresenza POT/ALF · Ora disabilitata')
         self.assertTrue(choices['pot']['exceptional'])
         self.client.post('/api/assignments', json=dict(day=day, key='absent|2|1A', value='pot', exceptional=True)).raise_for_status()
-        self.assertEqual(self.client.get('/api/export').json()['asg'][day]['absent|2|1A']['t'], 'CA')
+        self.assertEqual(self.client.get('/api/export').json()['asg'][day]['absent|2|1A']['t'], 'activity:ALF')
+        report = self.client.get('/api/stats', params=dict(period='custom', start=day, end=day)).json()
+        self.assertEqual(report['types']['ALF'], 1)
+        self.assertEqual(report['typeLabels']['ALF'], 'POT/ALF')
+        self.client.post('/api/hour-types', json=dict(id='code:ALF', available=False, visible=False, school=True, potFamily=False)).raise_for_status()
+        self.assertEqual(self.client.get('/api/export').json()['asg'][day]['absent|2|1A']['t'], 'activity:ALF')
+        self.assertFalse(any(i['key'] == 'absent|2|1A' for i in self.client.get('/api/day/'+day).json()['issues']))
+        report = self.client.get('/api/stats', params=dict(period='custom', start=day, end=day)).json()
+        self.assertEqual(report['types']['ALF'], 1)
+        self.assertEqual(report['typeLabels']['ALF'], 'ALF')
+        self.client.post('/api/entries', json=dict(day=day, group='abs', id='pot', hours=[2])).raise_for_status()
+        self.assertTrue(any(i['key'] == 'absent|2|1A' for i in self.client.get('/api/day/'+day).json()['issues']))
+        self.client.post('/api/entries', json=dict(day=day, group='abs', id='pot', hours=[])).raise_for_status()
+        self.client.post('/api/hour-types', json=dict(id='code:ALF', available=True, visible=True, school=True, potFamily=True)).raise_for_status()
         self.client.post('/api/assignments', json=dict(day=day, key='absent|2|1A', value=None)).raise_for_status()
         archive = self.client.get('/api/export').json()
         self.client.post('/api/import', json=archive).raise_for_status()
@@ -420,13 +432,13 @@ class OverrideApiTest(unittest.TestCase):
             with self.subTest(code=code):
                 raw = fixture(); raw['orario'][3]['attivita_originale'] = code
                 import_version(self.client, raw, day).raise_for_status()
-                self.client.post('/api/hour-types', json=dict(id='code:'+code, available=True, visible=True, school=True)).raise_for_status()
+                self.client.post('/api/hour-types', json=dict(id='code:'+code, available=True, visible=True, school=True, **({'potFamily': True} if code != 'DIS' else {}))).raise_for_status()
                 self.entry(day)
                 data = self.draft(start=day)
                 data['cells']['lun|2'].update(classes=['1A'], disabled=True, site='centrale')
                 self.save(data)
                 choice = next(c for c in self.candidates(day) if c['id'] == 'pot')
-                self.assertEqual(choice['typeLabel'], 'Compresenza - '+code+' · Ora disabilitata')
+                self.assertEqual(choice['typeLabel'], ('Compresenza - DIS' if code == 'DIS' else 'Compresenza POT/'+code) + ' · Ora disabilitata')
                 self.assertTrue(choice['exceptional'])
                 data = self.draft(start=day)
                 data['cells']['lun|2'].update(classes=[], disabled=False, site='succursale')

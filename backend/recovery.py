@@ -64,9 +64,9 @@ def usable(p, day):
     return p['date'] is None or day <= p['deadline']
 
 
-def eligible(permits, teacher, day):
+def eligible(permits, teacher, day, include_expired=False):
     return sorted((p for p in permits.values() if p['teacher'] == teacher and p['remaining'] > 0
-                   and usable(p, day)), key=lambda p: (p['date'] is None, p['date'] or '', p['id']))
+                   and (usable(p, day) or include_expired)), key=lambda p: (not usable(p, day), p['date'] is None, p['date'] or '', p['id']))
 
 
 def summary(state, today=None):
@@ -115,7 +115,7 @@ def validate(state):
                         raise ValueError()
                     continue
                 p = permits.get(a.get('permitId'))
-                if not p or p['teacher'] != a['v'] or not usable(p, day) or p['remaining'] < 0:
+                if not p or p['teacher'] != a['v'] or (not usable(p, day) and a.get('expiredRecovery') is not True) or p['remaining'] < 0:
                     raise ValueError()
     except (ValueError, TypeError, KeyError, AttributeError):
         raise ValueError('Recuperi non validi: verificare riferimenti, scadenze e ore disponibili.') from None

@@ -36,13 +36,16 @@ def staffing_baseline(history, day):
             selected['teachers'][i] = dict(teacher, retired=True)
     selected['classes'] = sorted(classes)
     selected['receptions'] = receptions.on_day(history.get('_receptions', receptions.empty()), day)
-    selected = appointments.resolve(selected, history.get('_appointments', appointments.empty()), day)
+    policies = history.get('_hourTypes', {})
+    selected = appointments.resolve(selected, history.get('_appointments', appointments.empty()), day, policies)
+    selected['_hourTypes'] = policies
     return selected
 
 
 def dataset(history, day):
     """Keep historical IDs addressable without making inactive teachers candidates."""
     selected = staffing_baseline(history, day)
+    selected['_showExpiredRecoveries'] = history.get('_showExpiredRecoveries', False)
     selected = overrides.apply(history.get('_overrides', overrides.empty()), version(history, day), selected, day, person=True)
     selected['studentGroups'] = student_groups.on_day(history.get('_studentGroups', student_groups.empty()), day)
     document = history.get('_articulations')

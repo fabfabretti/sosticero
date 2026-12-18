@@ -2,6 +2,8 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),{runInNewContext}=require('node:vm'),ts=require('typescript');
 const settle=()=>new Promise(r=>setImmediate(r));
 const norm=s=>s.toLowerCase().replace(/[\s.-]/g,'');
+const schedule={};
+runInNewContext(ts.transpileModule(readFileSync('src/timetables.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{exports:schedule});
 const original={id:'original',name:'Anna Rossi',code:'ROS',role:'curricolare',classe_concorso:'A041'};
 const replacement={id:'replacement',name:'Marco Verdi',code:'VER',role:'curricolare',classe_concorso:'A041'};
 const empty={schema:1,people:{},sources:{},absences:[],appointments:[]};
@@ -10,7 +12,7 @@ function harness(file='Staffing',props){
  const slots=[],effects=[],requests=[],exports={},copied=[];let cursor=0,seq=0;
  const react={useRef(initial){const i=cursor++;return slots[i]||(slots[i]={current:initial});},useState(initial){const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v];},useEffect(fn){const i=cursor++;if(!(i in slots)){slots[i]=true;effects.push(fn);}}};
  const jsx=(type,props)=>({type,props});
- runInNewContext(ts.transpileModule(readFileSync(`src/${file}.tsx`,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,Intl,Date,structuredClone,navigator:{clipboard:{writeText:async value=>copied.push(value)}},crypto:{randomUUID:()=>`new-${++seq}`},require:id=>id==='react'?react:id==='react/jsx-runtime'?{jsx,jsxs:jsx}:id==='./Auth'?{useAccount:()=>({name:'Firma Test'})}:id==='./session'?{requestApi:(url,body)=>new Promise((resolve,reject)=>requests.push({url,body,resolve,reject}))}:id==='./TeacherAccess'?{TeacherAccess:'teacher-access'}:id==='./TeacherPicker'?{TeacherPicker:'teacher-picker'}:id==='./timetables'?{DAYS:['lun'],HOURS:[1],norm,teacherSearchText:t=>[t.name,t.code||''].join(' ')}:{AdministrationLayout:'layout',Loading:'loading'}});
+ runInNewContext(ts.transpileModule(readFileSync(`src/${file}.tsx`,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,Intl,Date,structuredClone,navigator:{clipboard:{writeText:async value=>copied.push(value)}},crypto:{randomUUID:()=>`new-${++seq}`},require:id=>id==='react'?react:id==='react/jsx-runtime'?{jsx,jsxs:jsx}:id==='./Auth'?{useAccount:()=>({name:'Firma Test'})}:id==='./session'?{requestApi:(url,body)=>new Promise((resolve,reject)=>requests.push({url,body,resolve,reject}))}:id==='./TeacherAccess'?{TeacherAccess:'teacher-access'}:id==='./TeacherPicker'?{TeacherPicker:'teacher-picker'}:id==='./timetables'?{...schedule,DAYS:['lun'],HOURS:[1],norm}:{AdministrationLayout:'layout',Loading:'loading'}});
  const render=()=>{cursor=0;const nodes=[];const walk=n=>{if(Array.isArray(n))return n.forEach(walk);if(!n||typeof n!=='object')return;nodes.push(n);walk(n.props?.children);};walk(exports[file](props));effects.splice(0).forEach(fn=>fn());return nodes;};
  const button=text=>render().find(n=>n.type==='button'&&n.props.children===text);
  const input=text=>render().find(n=>n.type==='label'&&Array.isArray(n.props.children)&&n.props.children[0]===text).props.children[1];

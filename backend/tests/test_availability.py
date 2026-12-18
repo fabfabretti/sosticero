@@ -25,7 +25,7 @@ class AvailabilityTest(unittest.TestCase):
         self.state = copy.deepcopy(EMPTY)
         self.rules = merge_types(self.ds, {})
         for code in ('ALF', 'PE'):
-            self.rules['code:' + code] = dict(label=code, available=True, visible=False, school=True, color='blue')
+            self.rules['code:' + code] = dict(label=code, available=True, visible=False, school=True, color='blue', potFamily=True)
 
     def report(self, campus='total', history=None, selected=MONDAY):
         return availability.report(history or timetables.baseline(self.ds), self.state, self.rules, selected, campus)
@@ -63,6 +63,14 @@ class AvailabilityTest(unittest.TestCase):
         # SOS has no site: excluding it must not inflate the unknown-campus disclosure.
         self.assertEqual([t['id'] for t in self.cell(self.report())['available']], ['dis', 'pot'])
         self.assertEqual(self.report()['unknown']['hours'], 0)
+
+    def test_family_is_configured_and_mixed_office_hour_counts_once(self):
+        self.ds['lessons']['blank|lun|2'] = dict(classes=[], activities=['PE', 'UTC'], site='centrale')
+        report = self.report('centrale')
+        self.assertEqual(report['pot']['total'], 2)
+        self.assertEqual(report['pot']['enabled'], 1)
+        self.rules['code:PE']['potFamily'] = False
+        self.assertEqual(self.report('centrale')['pot']['total'], 1)
 
     def test_weighted_ratio_and_empty(self):
         self.ds['lessons'] = {}
@@ -112,6 +120,15 @@ class AvailabilityTest(unittest.TestCase):
         rp = self.cell(self.report(), h=3)['recovery']
         self.assertEqual(len(rp), 1)
         self.assertEqual(rp[0]['sites'], ['centrale', 'succursale'])
+
+    def test_expired_recoveries_follow_setting(self):
+        self.ds['lessons']['blank|lun|1'] = dict(classes=['1A'], activities=[], site='centrale')
+        self.state['permessi'] = {'2026-07-06': {'blank': [1]}}
+        self.state['permitIds'] = {'2026-07-06': {'blank': 'permit'}}
+        history = timetables.baseline(self.ds)
+        self.assertEqual(self.cell(self.report('centrale', history))['recovery'], [])
+        history['_showExpiredRecoveries'] = True
+        self.assertEqual([t['id'] for t in self.cell(self.report('centrale', history))['recovery']], ['blank'])
 
 
 class AvailabilityApiTest(unittest.TestCase):

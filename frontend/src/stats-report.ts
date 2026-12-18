@@ -7,7 +7,7 @@ export type StatReport = {
   weekdays: (Record<keyof Counts, number | null> & { weekday: number; days: number })[];
   hours: { hour: number; teachers: number | null; teacherHours: number | null; demand: number | null }[];
   heatmap: { weekday: number; hour: number; days: number; teachers: number | null; teacherHours: number | null; demand: number | null; observations: { date: string; teachers: number; teacherHours: number; demand: number }[] }[];
-  types: Record<string, number>; exceptional: number;
+  types: Record<string, number>; typeLabels?: Record<string, string>; exceptional: number;
   absenceTypes: { kind: string; hours: number; percentage: number | null }[];
   teacherAbsences: { id: string; name: string; hours: number; days: number }[];
   classes: { name: string; demand: number }[]; worst: (Counts & { date: string })[];
@@ -19,7 +19,8 @@ export const outcomes = { covered: "Coperte", uncovered: "Senza supplente", late
 export const weekdays = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
 export const campuses: Record<string, string> = { total: "Totale", centrale: "Centrale", succursale: "Succursale" };
 export const periods: Record<string, string> = { all: "Tutto", week: "Questa settimana", month: "Questo mese", custom: "Personalizzato" };
-export const typeNames: Record<string, string> = { PAID: "A pagamento", CA: "Compresenza - ALF", CP: "Compresenza - POT", C: "Compresenza", CG: "Compresenza articolazione", TC: "Rottura compresenza", D: "A disposizione", DIS: "DI.S", DIR: "Dirigente" };
+export const typeNames: Record<string, string> = { PAID: "A pagamento", C: "Compresenza", CG: "Compresenza articolazione", TC: "Rottura compresenza", D: "A disposizione", DIS: "DI.S", DIR: "Dirigente" };
+export const coverageName = (type: string, labels?: Record<string, string>) => labels?.[type] && labels[type] !== type ? labels[type] : typeNames[type] || type;
 export const formatNumber = (n: number | null) => n === null ? "—" : n.toLocaleString("it-IT", { maximumFractionDigits: 2 });
 
 export function reportCsv(data: StatReport): string {
@@ -40,8 +41,8 @@ export function reportCsv(data: StatReport): string {
     [], ["Ora", ...Object.values(metricNames)], ...data.hours.map(d => [d.hour, d.demand, d.teacherHours, d.teachers]),
     [], ["Giorno", "Ora", "Date incluse", ...Object.values(metricNames)],
     ...data.heatmap.map(d => [weekdays[d.weekday], d.hour, d.days, d.demand, d.teacherHours, d.teachers]),
-    [], ["Tipo copertura", "Ore"], ...Object.entries(data.types).map(([t, n]) => [typeNames[t] || t, n]),
-    [], ["Data · uso coperture", ...Object.keys(data.types).map(t => typeNames[t] || t)],
+    [], ["Tipo copertura", "Ore"], ...Object.entries(data.types).map(([t, n]) => [coverageName(t, data.typeLabels), n]),
+    [], ["Data · uso coperture", ...Object.keys(data.types).map(t => coverageName(t, data.typeLabels))],
     ...data.daily.map(d => [d.date, ...Object.keys(data.types).map(t => d.coverageTypes?.[t] || 0)]),
     [], ["Classe", metricNames.demand], ...data.classes.map(d => [d.name, d.demand]),
     [], ["Tipo di assenza", "Ore docenti assenti", "% delle ore docenti assenti"],

@@ -148,6 +148,26 @@ class ModelTest(unittest.TestCase):
         bad = copy.deepcopy(doc); bad['appointments'][0]['activityHours'] = {'lun|1': 'false'}
         with self.assertRaises(ValueError): appointments.validate(bad, history)
 
+    def test_configured_family_extends_legacy_exclusion_but_not_explicit_choices(self):
+        history = copy.deepcopy(self.history)
+        lesson = copy.deepcopy(history['versions'][0]['dataset']['lessons']['absent|lun|1'])
+        lesson.update(activities=['CPO'], special='')
+        history['versions'][0]['dataset']['lessons']['absent|mar|3'] = lesson
+        history['_appointments'] = copy.deepcopy(self.doc)
+        history['_hourTypes'] = {'code:CPO': {'potFamily': True}}
+        legacy = timetables.dataset(history, DAY)
+        self.assertNotIn('sicoli|mar|3', legacy['lessons'])
+        self.assertIn('sicoli|mar|3', legacy['excludedPOT'])
+        history['_appointments']['appointments'][0]['activityHours'] = {}
+        self.assertNotIn('sicoli|mar|3', timetables.dataset(history, DAY)['lessons'])
+        history['_appointments']['appointments'][0]['activityHours'] = {'mar|3': False}
+        explicit = timetables.dataset(history, DAY)
+        self.assertIn('sicoli|mar|3', explicit['lessons'])
+        self.assertFalse(explicit['lessons']['sicoli|mar|3']['disabled'])
+        history['_hourTypes']['code:CPO']['potFamily'] = False
+        del history['_appointments']['appointments'][0]['activityHours']
+        self.assertIn('sicoli|mar|3', timetables.dataset(history, DAY)['lessons'])
+
     def test_invalid_periods_and_conflicts(self):
         for mutate in [lambda d: d['appointments'].append(dict(d['appointments'][0], id='overlap')),
                        lambda d: d['appointments'][0].update(person='absent'),

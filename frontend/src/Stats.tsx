@@ -3,7 +3,7 @@ import { LoadingRegion } from './Loading';
 import { sessionFetch } from './session';
 import { useEffect, useState, type ReactNode } from "react";
 import { CartesianGrid, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, LineChart, Line, BarChart, Bar, AreaChart, Area } from "recharts";
-import { campuses, periods, metricNames, outcomes, weekdays, typeNames, absenceKindNames, formatNumber as fmt, reportCsv } from "./stats-report";
+import { campuses, periods, metricNames, outcomes, weekdays, coverageName, absenceKindNames, formatNumber as fmt, reportCsv } from "./stats-report";
 import { CompositionPie, DemandCalendar } from './StatsCharts';
 import { StatsCalendar, presetRange, todayInRome } from "./StatsCalendar";
 import { HeatCell } from "./HeatCell";
@@ -46,7 +46,7 @@ export function Trend({ series, bars = false }: { series: ChartPoint[]; bars?: b
   </div>{!bars && <div className="stats-series" role="group" aria-label="Indicatori dell’andamento">{metrics.map((key, i) => <button key={key} type="button" aria-pressed={selected.includes(key)} onClick={() => setSelected(current => current.includes(key) ? current.filter(k => k !== key) : [...current, key])}><span className="stats-series-swatch" style={{ borderColor: strokes[i], borderStyle: dashes[i] ? "dashed" : "solid" }} aria-hidden="true" />{metricNames[key]}</button>)}</div>}</>;
 }
 
-export function CoverageTrend({ daily, types }: { daily: StatReport["daily"]; types: string[] }) {
+export function CoverageTrend({ daily, types, labels }: { daily: StatReport["daily"]; types: string[]; labels?: Record<string, string> }) {
   const [hidden, setHidden] = useState<string[]>([]);
   return <><div className="stats-chart"><ResponsiveContainer width="100%" height="100%">
     <AreaChart data={daily} margin={{ right: 16, left: 0, top: 12, bottom: 8 }}>
@@ -54,9 +54,9 @@ export function CoverageTrend({ daily, types }: { daily: StatReport["daily"]; ty
       <XAxis dataKey="date" stroke="var(--mute)" tick={{ fontSize: 12 }} tickFormatter={v => `${v.slice(8)}/${v.slice(5, 7)}`} />
       <YAxis stroke="var(--mute)" tickFormatter={v => fmt(Number(v))} width={44} allowDecimals={false} />
       <Tooltip formatter={value => fmt(Number(value))} contentStyle={{ background: "var(--pan)", color: "var(--ink)", borderColor: "var(--line)" }} />
-      {types.map(type => <Area key={type} type="linear" dataKey={(day: StatReport["daily"][number]) => day.coverageTypes?.[type] || 0} name={typeNames[type] || type} stackId="coverage" stroke={coverageColor(type, types)} fill={coverageColor(type, types)} fillOpacity={type === "PAID" ? 1 : 0.75} hide={hidden.includes(type)} isAnimationActive={false} />)}
+      {types.map(type => <Area key={type} type="linear" dataKey={(day: StatReport["daily"][number]) => day.coverageTypes?.[type] || 0} name={coverageName(type, labels)} stackId="coverage" stroke={coverageColor(type, types)} fill={coverageColor(type, types)} fillOpacity={type === "PAID" ? 1 : 0.75} hide={hidden.includes(type)} isAnimationActive={false} />)}
     </AreaChart>
-  </ResponsiveContainer></div><div className="stats-series" role="group" aria-label="Tipi di copertura">{types.map(type => <button key={type} type="button" aria-pressed={!hidden.includes(type)} onClick={() => setHidden(current => current.includes(type) ? current.filter(t => t !== type) : [...current, type])}><span className="stats-series-swatch" style={{ borderColor: coverageColor(type, types) }} aria-hidden="true" />{typeNames[type] || type}</button>)}</div></>;
+  </ResponsiveContainer></div><div className="stats-series" role="group" aria-label="Tipi di copertura">{types.map(type => <button key={type} type="button" aria-pressed={!hidden.includes(type)} onClick={() => setHidden(current => current.includes(type) ? current.filter(t => t !== type) : [...current, type])}><span className="stats-series-swatch" style={{ borderColor: coverageColor(type, types) }} aria-hidden="true" />{coverageName(type, labels)}</button>)}</div></>;
 }
 
 export function Values({ headings, rows, caption, preview = false }: { headings: string[]; rows: ReactNode[][]; caption: string; preview?: boolean }) {
@@ -193,8 +193,8 @@ export function Stats() {
             <details className="stats-values stats-daily-values" open={preview}><summary>Valori giornalieri e risultati</summary><Values preview={preview} caption="Valori giornalieri" headings={["Data", ...Object.values(metricNames), ...Object.values(outcomes)]} rows={data.daily.map(d => [d.date, d.demand, d.teacherHours, d.teachers, d.covered, d.uncovered, d.late, d.early, d.pending])} /></details>
           </section>
           <section className="stats-panel"><h2>Uso coperture</h2>
-            {Object.keys(data.types).length ? <><p className="stats-method">Ore coperte per tipo e giorno, escluse le assegnazioni da verificare.</p><CoverageTrend daily={data.daily} types={Object.keys(data.types).sort()} />
-              <details className="stats-values" open={preview}><summary>Valori giornalieri per tipo</summary><Values preview={preview} caption="Uso giornaliero delle coperture" headings={["Data", ...Object.keys(data.types).sort().map(t => typeNames[t] || t)]} rows={data.daily.map(d => [d.date, ...Object.keys(data.types).sort().map(t => d.coverageTypes?.[t] || 0)])} /></details></> : <p>Nessuna ora coperta nel periodo.</p>}
+            {Object.keys(data.types).length ? <><p className="stats-method">Ore coperte per tipo e giorno, escluse le assegnazioni da verificare.</p><CoverageTrend daily={data.daily} types={Object.keys(data.types).sort()} labels={data.typeLabels} />
+              <details className="stats-values" open={preview}><summary>Valori giornalieri per tipo</summary><Values preview={preview} caption="Uso giornaliero delle coperture" headings={["Data", ...Object.keys(data.types).sort().map(t => coverageName(t, data.typeLabels))]} rows={data.daily.map(d => [d.date, ...Object.keys(data.types).sort().map(t => d.coverageTypes?.[t] || 0)])} /></details></> : <p>Nessuna ora coperta nel periodo.</p>}
           </section>
           <div className="stats-grid">{[
             { title: "Media per giorno della settimana", series: weekData.map(d => ({ label: d.name, teachers: d.teachers, teacherHours: d.teacherHours, demand: d.demand })), label: "Giorno" },
@@ -213,7 +213,7 @@ export function Stats() {
         {!!data?.days && <>
           <div className="stats-grid stats-compositions">
             <section className="stats-panel"><h2>Come abbiamo coperto</h2>
-              {data.totals.covered > 0 ? <><p className="stats-method">Percentuali sulle ore coperte.</p><CompositionPie slices={Object.entries(data.types).map(([t, hours]) => ({ name: typeNames[t] || t, hours, color: coverageColor(t, Object.keys(data.types)) }))} /></> : <p>Nessuna ora coperta nel periodo.</p>}
+              {data.totals.covered > 0 ? <><p className="stats-method">Percentuali sulle ore coperte.</p><CompositionPie slices={Object.entries(data.types).map(([t, hours]) => ({ name: coverageName(t, data.typeLabels), hours, color: coverageColor(t, Object.keys(data.types)) }))} /></> : <p>Nessuna ora coperta nel periodo.</p>}
             </section>
             <section className="stats-panel"><h2>Tipi di assenza</h2>
               {data.totals.teacherHours > 0 ? <>

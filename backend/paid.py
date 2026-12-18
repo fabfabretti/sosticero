@@ -82,7 +82,8 @@ def slot(ds, state, day, hour, teacher, key='', declared=True, exceptional=False
             sites.append(site)
             uncertain = uncertain or unknown
     codes = activity.get('activities', []) if activity else []
-    return dict(sites=sites, uncertain=uncertain, why='' if sites else 'Cambio sede senza intervallo', exceptional=occupied, reception=reception, activity=', '.join(codes))
+    from .hour_types import activity_label
+    return dict(sites=sites, uncertain=uncertain, why='' if sites else 'Cambio sede senza intervallo', exceptional=occupied, reception=reception, activity=', '.join(activity_label(code, ds.get('_hourTypes')) for code in codes))
 
 
 def candidate(ds, state, day, row, teacher):

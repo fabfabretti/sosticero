@@ -1,10 +1,10 @@
 import { jsPDF } from 'jspdf';
-import { buildTeacherTimetables, DAYS, HOURS, type Dataset } from './timetables';
+import { buildTeacherTimetables, DAYS, HOURS, inPotFamily, activityName, type Dataset, type HourFamilyPolicies, type Lesson } from './timetables';
 import type { Reception } from './Receptions';
 const dayNames = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì'];
 const colors = { lesson: '#e8f0fc', activity: '#fff2d6', reception: '#def3e6' };
 const campus = (site?: string | null) => site === 'centrale' ? 'C' : site === 'succursale' ? 'S' : '?';
-export function projectTimetableExport(dataset: Omit<Dataset, 'receptions'> & { receptions?: Reception[] }) {
+export function projectTimetableExport(dataset: Omit<Dataset, 'receptions'> & { receptions?: Reception[] }, policies?: HourFamilyPolicies) {
   return buildTeacherTimetables(dataset).map(t => ({ name: t.name + (dataset.teachers[t.id].coveredBy ? ' · Coperto da ' + dataset.teachers[dataset.teachers[t.id].coveredBy!]?.name : dataset.teachers[t.id].replaces ? ' · Supplente di ' + dataset.teachers[dataset.teachers[t.id].replaces!]?.name : dataset.teachers[t.id].continuousAbsence ? ' · Assenza prolungata' : ''),
     kinds: DAYS.map((day, di) => HOURS.map(hour => {
       const cell = t.cells[di][hour - 1];
@@ -15,14 +15,15 @@ export function projectTimetableExport(dataset: Omit<Dataset, 'receptions'> & { 
       const c = t.cells[di][hour - 1], lines: string[] = [];
       if (c) {
         const location = [c.room || (c.codes.length ? '' : 'Aula n.d.'), c.site ? campus(c.site) : c.codes.length ? '' : '?'].filter(Boolean).join(' / ');
-        lines.push([...c.classes, ...c.codes, location].filter(Boolean).join(' · '));
+        lines.push([...c.classes, ...c.codes.map(code => activityName(code, policies)), location].filter(Boolean).join(' · '));
         if (c.partners.length) lines.push('Comp.: ' + c.partners.map(id => dataset.teachers[id]?.name || id).join(', '));
       }
       for (const g of dataset.studentGroups || []) if (g.teacher === t.id && g.day === day && g.hour === hour)
         lines.push(['Gruppo' + (c || dataset.receptions?.some(r => r.teacher === t.id && r.day === day && r.hour === hour) ? ' [sovrapposizione]' : ''), g.sources.map(s => s.class + (s.count === null ? '' : ` (${s.count})`)).join(' + '), g.room, campus(g.site)].filter(Boolean).join(' · '));
       for (const r of dataset.receptions || []) if (r.teacher === t.id && r.day === day && r.hour === hour)
         lines.push(['Ricevimento' + (c || dataset.studentGroups?.some(g => g.teacher === t.id && g.day === day && g.hour === hour) ? ' [sovrapposizione]' : ''), r.time, r.location, r.site ? campus(r.site) : ''].filter(Boolean).join(' · '));
-      if ((dataset as Dataset & { excludedPOT?: Record<string, unknown> }).excludedPOT?.[`${t.id}|${day}|${hour}`]) lines.push('POT non ereditato');
+      const excluded = (dataset as Dataset & { excludedPOT?: Record<string, Lesson> }).excludedPOT?.[`${t.id}|${day}|${hour}`];
+      if (excluded) lines.push(((excluded.activities || []).filter(code => inPotFamily(code, policies)).map(code => activityName(code, policies)).join(' / ') || 'POT') + ' non ereditato');
       return lines.filter(Boolean).join('\n');
     })),
   }));

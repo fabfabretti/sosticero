@@ -3,6 +3,9 @@ export const teacherSearchText = (t: { name: string; code?: string }) =>
 
 export const DAYS = ["lun", "mar", "mer", "gio", "ven"];
 export const HOURS = [1, 2, 3, 4, 5, 6, 7];
+export type HourFamilyPolicies = Record<string, { potFamily?: boolean }>;
+export const inPotFamily = (code: string, rules?: HourFamilyPolicies) => code === 'POT' || rules?.[`code:${code}`]?.potFamily === true;
+export const activityName = (code: string, rules?: HourFamilyPolicies) => code !== 'POT' && inPotFamily(code, rules) ? `POT/${code}` : code;
 
 export const entryExitLabel = (id: string, hour: number) => {
   const time = (id === 'ENTRA'

@@ -6,7 +6,7 @@ from pathlib import Path
 from backend.tests.client import TestClient
 from backend.main import create_app
 from backend.domain import normalize_dataset, candidates, rows, validate_assignment
-from backend.hour_types import merge_types, validate_types
+from backend.hour_types import activity_label, merge_types, pot_family, validate_types
 from backend.storage import EMPTY
 from backend.tests.test_app import fixture, DAY
 
@@ -40,6 +40,91 @@ class HourTypesTest(unittest.TestCase):
 
     def assign(self, who, exceptional=False):
         return self.client.post('/api/assignments', json=dict(day=DAY, key=self.key, value=who, exceptional=exceptional))
+
+    def test_explicit_pot_family_policy(self):
+        inventory = self.client.get('/api/hour-types').json()
+        rules = inventory['types']
+        self.assertTrue(pot_family('POT', rules))
+        self.assertFalse(pot_family('CPO', rules))
+        self.assertEqual(self.set_type('code:CPO', potFamily=True).status_code, 200)
+        stale = dict(id='code:CPO', expected=inventory['versions']['code:CPO'], available=False, visible=False, school=None, potFamily=False)
+        self.assertEqual(self.client.post('/api/hour-types', json=stale).status_code, 409)
+        rules = self.inventory()
+        self.assertEqual(activity_label('CPO', rules), 'POT/CPO')
+        self.assertFalse(rules['code:CPO']['available'])
+        self.assertEqual(self.set_type('code:CPO', potFamily='yes').status_code, 422)
+        self.assertEqual(self.set_type('derived:itp', potFamily=True).status_code, 422)
+        self.assertEqual(self.set_type('code:CPO', potFamily=False).status_code, 200)
+        self.assertEqual(activity_label('CPO', self.inventory()), 'CPO')
+
+    def test_existing_coverage_row_survives_family_change(self):
+        ds = normalize_dataset(self.raw)
+        ds['lessons']['absent|lun|2']['activities'] = ['CPO']
+        ds['lessons']['absent|lun|2']['special'] = ''
+        ds['_hourTypes'] = {'code:CPO': {'potFamily': False}}
+        state = copy.deepcopy(EMPTY)
+        state['abs'][DAY] = {'absent': [2]}
+        self.assertIn(self.key, [r['k'] for r in rows(ds, state, DAY)])
+        state['asg'][DAY] = {self.key: dict(v='pot', t='POT', c='1A')}
+        ds['_hourTypes']['code:CPO']['potFamily'] = True
+        self.assertIn(self.key, [r['k'] for r in rows(ds, state, DAY)])
+        del state['asg'][DAY][self.key]
+        self.assertNotIn(self.key, [r['k'] for r in rows(ds, state, DAY)])
+
+    def test_saved_coverage_does_not_restore_another_teachers_pot_row(self):
+        ds = normalize_dataset(self.raw)
+        ds['lessons']['CPO|lun|2'].update(classes=['1A'], activities=['CPO'], site='centrale')
+        ds['_hourTypes'] = {'code:CPO': {'potFamily': True}}
+        state = copy.deepcopy(EMPTY)
+        state['abs'][DAY] = {'absent': [2], 'CPO': [2]}
+        state['asg'][DAY] = {self.key: dict(v='co', t='C', c='1A')}
+        matching = [r for r in rows(ds, state, DAY) if r['h'] == 2 and r['c'] == '1A']
+        self.assertEqual([r['k'] for r in matching], [self.key])
+        self.assertNotIn('CPO', matching[0]['ids'])
+
+    def test_existing_assignment_keeps_key_when_another_absence_joins_row(self):
+        ds = normalize_dataset(self.raw)
+        ds['lessons']['CPO|lun|2'].update(classes=['1A'], activities=['CPO'], site='centrale')
+        state = copy.deepcopy(EMPTY)
+        state['abs'][DAY] = {'absent': [2], 'CPO': [2]}
+        state['asg'][DAY] = {self.key: dict(v='co', t='C', c='1A')}
+        row = next(r for r in rows(ds, state, DAY) if r['h'] == 2 and r['c'] == '1A')
+        self.assertEqual(row['k'], self.key)
+        self.assertEqual(set(row['ids']), {'absent', 'CPO'})
+
+    def test_mixed_family_activity_warns_and_requires_confirmation(self):
+        ds = normalize_dataset(self.raw)
+        ds['lessons']['CPO|lun|2'].update(activities=['CPO', 'UTC'], site='centrale')
+        rules = merge_types(ds, {})
+        rules['code:CPO'].update(potFamily=True, available=True, visible=True, school=True)
+        state = copy.deepcopy(EMPTY)
+        state['abs'][DAY] = {'absent': [2]}
+        row = rows(ds, state, DAY)[0]
+        candidate = {c['id']: c for c in candidates(ds, state, DAY, row, rules)}['CPO']
+        self.assertEqual(candidate['ty'], 'activity:CPO')
+        self.assertIn('POT/CPO', candidate['typeLabel'])
+        self.assertIn('⚠ Attività: UTC', candidate['typeLabel'])
+        self.assertTrue(candidate['exceptional'])
+        with self.assertRaises(ValueError):
+            validate_assignment(ds, state, DAY, row['k'], 'CPO', rules)
+        self.assertEqual(validate_assignment(ds, state, DAY, row['k'], 'CPO', rules, exceptional=True)['t'], 'activity:CPO')
+
+    def test_activity_code_cannot_collide_with_paid_substitution(self):
+        from backend.statistics import coverage_category
+        ds = normalize_dataset(self.raw)
+        ds['lessons']['CPO|lun|2'].update(activities=['PAID'], site='centrale')
+        rules = merge_types(ds, {})
+        rules['code:PAID'].update(potFamily=True, available=True, visible=True, school=True)
+        state = copy.deepcopy(EMPTY)
+        state['abs'][DAY] = {'absent': [2]}
+        row = rows(ds, state, DAY)[0]
+        candidate = {c['id']: c for c in candidates(ds, state, DAY, row, rules)}['CPO']
+        self.assertEqual(candidate['ty'], 'activity:PAID')
+        self.assertEqual(candidate['typeLabel'], 'POT/PAID')
+        assignment = validate_assignment(ds, state, DAY, row['k'], 'CPO', rules)
+        self.assertEqual(assignment['t'], 'activity:PAID')
+        self.assertEqual(coverage_category(assignment), 'activity:PAID')
+        self.assertEqual(coverage_category({'t': 'PAID'}), 'PAID')
 
     def test_inventory_defaults_aliases_and_restart(self):
         types = self.inventory()
@@ -168,7 +253,7 @@ class HourTypesTest(unittest.TestCase):
             validate_assignment(ds, state, DAY, row['k'], 'PE', rules, True)
 
     def test_atomic_archive_legacy_and_backup(self):
-        self.set_type('code:PE', available=True, visible=True, school=True)
+        self.set_type('code:PE', available=True, visible=True, school=True, potFamily=True)
         self.assign('co', True)
         archive = self.client.get('/api/export').json()
         self.set_type('code:PE', available=False)
@@ -178,9 +263,20 @@ class HourTypesTest(unittest.TestCase):
         self.assertFalse(self.inventory()['code:PE']['available'])
         self.assertEqual(self.client.post('/api/import', json=archive).status_code, 200)
         self.assertEqual(self.inventory(), archive['hourTypes'])
+        self.assertTrue(self.inventory()['code:PE']['potFamily'])
         bad = copy.deepcopy(archive)
         bad['hourTypes']['code:PE']['available'] = 'yes'
         self.assertEqual(self.client.post('/api/import', json=bad).status_code, 422)
+        bad = copy.deepcopy(archive)
+        bad['hourTypes']['code:PE']['potFamily'] = 'yes'
+        self.assertEqual(self.client.post('/api/import', json=bad).status_code, 422)
+        self.assertEqual(self.inventory(), archive['hourTypes'])
+        legacy_rules = copy.deepcopy(archive)
+        for rule in legacy_rules['hourTypes'].values():
+            rule.pop('potFamily', None)
+        self.client.post('/api/import', json=legacy_rules).raise_for_status()
+        self.assertFalse(pot_family('PE', self.inventory()))
+        self.client.post('/api/import', json=archive).raise_for_status()
         self.assertEqual(self.client.get('/api/export').json(), archive)
         self.assertEqual(self.set_type('code:PE', available='yes').status_code, 422)
         self.assertEqual(self.inventory(), archive['hourTypes'])

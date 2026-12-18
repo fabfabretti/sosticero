@@ -15,6 +15,15 @@ def activity_codes(l):
     return l.get('activities', [l['special']] if l.get('special') else [])
 
 
+def pot_family(code, policies):
+    return code == 'POT' or bool((policies or {}).get('code:' + code, {}).get('potFamily', False))
+
+
+def activity_label(code, policies):
+    code = code.removeprefix('activity:')
+    return 'POT/' + code if code != 'POT' and pot_family(code, policies) else code
+
+
 def merge_types(ds, existing):
     result = dict(existing)
     if result.get('derived:support', {}).get('label') == 'Sostegno':
@@ -35,10 +44,11 @@ def validate_types(data):
         raise ValueError('Tipi di ora non validi.')
     for key, p in data.items():
         if (not isinstance(key, str) or not key.startswith(('code:', 'derived:')) or not key.split(':', 1)[1]
-                or not isinstance(p, dict) or set(p) != {'label', 'available', 'visible', 'school', 'color'}
+                or not isinstance(p, dict) or set(p) not in ({'label', 'available', 'visible', 'school', 'color'}, {'label', 'available', 'visible', 'school', 'color', 'potFamily'})
                 or not isinstance(p['label'], str) or not p['label'] or len(p['label']) > 200
                 or type(p['available']) is not bool or type(p['visible']) is not bool
                 or p['school'] is not None and type(p['school']) is not bool
-                or p['color'] not in PALETTE):
+                or p['color'] not in PALETTE
+                or 'potFamily' in p and (type(p['potFamily']) is not bool or not key.startswith('code:') or key == 'code:POT' and not p['potFamily'])):
             raise ValueError('Regola tipo di ora non valida.')
     return data

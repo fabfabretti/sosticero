@@ -3,7 +3,7 @@ from collections import Counter
 from copy import deepcopy
 from datetime import date
 from uuid import uuid4
-from .domain import DAYS as WEEKDAYS, HOURS, activity_codes, class_commitment, SITES, CLASS_ACTIVITIES
+from .domain import DAYS as WEEKDAYS, HOURS, activity_codes, SITES
 
 DAYS = WEEKDAYS[:5]
 
@@ -19,7 +19,7 @@ def iso(value):
 
 
 def special(value):
-    return isinstance(value, dict) and (not value.get('classes') or value.get('disabled') and class_commitment(value)) and bool(activity_codes(value))
+    return isinstance(value, dict) and (not value.get('classes') or value.get('disabled') and len(activity_codes(value)) == 1) and bool(activity_codes(value))
 
 
 def support(value, role):
@@ -34,9 +34,9 @@ def clean(value, role=None):
     if not value:
         return None
     result = {k: v for k, v in value.items() if k != 'disabled'}
-    if activity_codes(value) in ([code] for code in CLASS_ACTIVITIES):
+    if len(activity_codes(value)) == 1:
         result.pop('site', None)
-    if value.get('disabled') and class_commitment(value) or support(value, role):
+    if value.get('disabled') and value.get('classes') and len(activity_codes(value)) == 1 or support(value, role):
         result['classes'] = []
     if support(value, role):
         result.pop('site', None)
@@ -65,7 +65,7 @@ def groups(base, target, classes=None, role=None):
             raise ValueError('Le ore di sostegno non possono essere disabilitate.')
         if value and 'disabled' in value and type(value['disabled']) is not bool:
             raise ValueError('Stato ora non valido.')
-        if value and (support(value, role) or activity_codes(value) in ([code] for code in CLASS_ACTIVITIES)) and value.get('site') not in (*SITES, None):
+        if value and (support(value, role) or len(activity_codes(value)) == 1) and value.get('site') not in (*SITES, None):
             raise ValueError('Sede attività non valida.')
         if value and value.get('classes'):
             cs = value['classes']
@@ -227,7 +227,7 @@ def propose(document, history, data, rules=None):
     reset = data.get('reset', False)
     if type(reset) is not bool or (reset and end is not None):
         raise ValueError('Ripristino non valido.')
-    codes = set(CLASS_ACTIVITIES) | {'UTC', 'UTS'} | {c for v in history['versions'] for lesson in v['dataset']['lessons'].values() for c in activity_codes(lesson)}
+    codes = {'POT', 'DIS', 'UTC', 'UTS'} | {c for v in history['versions'] for lesson in v['dataset']['lessons'].values() for c in activity_codes(lesson)}
     codes |= {key[5:] for key in (rules or {}) if key.startswith('code:')}
     from .hour_types import merge_types
     rule_lessons = dict(imported['lessons'])
@@ -288,7 +288,7 @@ def validate(document, history, rules=None):
                 if legacy and any(v is not None and not editable(v, teacher['role']) for v in g['before'].values()):
                     raise ValueError()
                 classes = {c for v in history['versions'] for c in v['dataset']['classes']} | {c for lesson in g['before'].values() if lesson for c in lesson.get('classes', [])}
-                codes = set(CLASS_ACTIVITIES) | {'UTC', 'UTS'} | {c for v in history['versions'] for lesson in v['dataset']['lessons'].values() for c in activity_codes(lesson)} | {c for lesson in g['before'].values() if lesson for c in activity_codes(lesson)}
+                codes = {'POT', 'DIS', 'UTC', 'UTS'} | {c for v in history['versions'] for lesson in v['dataset']['lessons'].values() for c in activity_codes(lesson)} | {c for lesson in g['before'].values() if lesson for c in activity_codes(lesson)}
                 codes |= {key[5:] for key in (rules or {}) if key.startswith('code:')}
                 preserved_classes = [lesson['classes'] for v in history['versions'] for lesson in v['dataset']['lessons'].values() if lesson.get('classes')]
                 rebuilt = groups(g['before'], g['after'], classes, teacher['role']) if legacy else full_groups(g['before'], g['after'], classes, codes, teacher['role'], preserved_classes=preserved_classes)

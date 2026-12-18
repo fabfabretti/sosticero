@@ -10,6 +10,15 @@ from .domain import HOURS, SITES, absences, lesson, rows, validate_assignment
 OUTCOMES = ('covered', 'uncovered', 'late', 'early', 'pending')
 ABSENCE_KINDS = ('last_minute', 'strike', 'assembly', 'trip', 'planned', 'unclassified')
 MANUAL = {'UNCOVERED': 'uncovered', 'ENTRA': 'late', 'ESCE': 'early'}
+BUILTIN_COVERAGE = {'C', 'CG', 'TC', 'D', 'DIS', 'UTC', 'UTS', 'DIR', 'MANUAL', 'PAID', 'RP', 'SPECIAL', 'UNCOVERED'}
+
+
+def coverage_category(assignment):
+    value = assignment['t']
+    if value.startswith('activity:'):
+        code = value.removeprefix('activity:')
+        return value if code in BUILTIN_COVERAGE else code
+    return value
 
 
 def empty():
@@ -206,7 +215,7 @@ def report(facts, campus='total', period='all', start=None, end=None, today=None
         issues += len(f['issues'])
         count = dict(date=d, teachers=len({s['teacher'] for s in slots}), teacherHours=len(slots), demand=len(rows),
                      **{o: sum(r['outcome'] == o for r in rows) for o in OUTCOMES})
-        count['coverageTypes'] = dict(Counter(r['assignment']['t'] for r in rows if r['outcome'] == 'covered'))
+        count['coverageTypes'] = dict(Counter(coverage_category(r['assignment']) for r in rows if r['outcome'] == 'covered'))
         daily.append(count)
         weekday = date.fromisoformat(d).weekday()
         for h in HOURS:
@@ -220,7 +229,7 @@ def report(facts, campus='total', period='all', start=None, end=None, today=None
             group = next((s.get('group') for s in slots if s['h'] == r['h'] and s.get('group') and student_groups.row_class(s['group']) == r['c']), None)
             classes[student_groups.label(group) if group else r.get('label', r['c'])] += 1
             if r['outcome'] == 'covered':
-                types[r['assignment']['t']] += 1
+                types[coverage_category(r['assignment'])] += 1
                 exceptional += bool(r['assignment'].get('exceptional'))
     metrics = ('teachers', 'teacherHours', 'demand', *OUTCOMES)
     totals = {k: sum(d[k] for d in daily) for k in metrics}

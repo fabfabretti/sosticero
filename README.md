@@ -12,6 +12,8 @@ Le assenze si possono inserire manualmente oppure ricevere tramite **Inbox**, co
 
 Per ogni ora l’app calcola e ordina le opzioni disponibili: compresenze, ore a disposizione o di potenziamento, recuperi dei permessi e supplenze a pagamento, secondo l’orario e le regole configurate. Si possono assegnare i supplenti, registrare ore scoperte o ingressi e uscite modificati, seguire comunicazioni e risposte ed esportare il foglio giornaliero in PDF.
 
+Le sigle di potenziamento sono configurabili nella [famiglia POT](docs/famiglia-pot.md), mantenendo distinto il codice di ogni attività.
+
 ![Le opzioni disponibili per un’ora di supplenza](docs/screenshots/opzioni.jpg)
 
 ### Inbox

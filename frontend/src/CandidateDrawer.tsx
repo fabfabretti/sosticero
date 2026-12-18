@@ -3,9 +3,9 @@ import { LoadingRegion } from "./Loading";
 import { useEffect, useRef, useState } from "react";
 import type { Row, Candidate } from "./types";
 const category = (c: Candidate) =>
-  ({
+  c.familyHour ? (c.loc === 'centrale' ? 'pot-c' : c.loc === 'succursale' ? 'pot-s' : 'unknown') : ({
     RP: "rp",
-    CA: "comp", CP: "comp", C: "comp",
+    C: "comp",
     D: "dis",
     POT:
       c.loc === "centrale"
@@ -133,7 +133,7 @@ export function CandidateDrawer({
                   "c1" +
                   (c.enable === false ? " off" : "") +
                   (cross ? " cross-site" : "") +
-                  (current === c.id && (!currentCategory || currentCategory === c.ty) ? " sel" : "")
+                  (current === c.id && (!currentCategory || currentCategory === c.ty || (c.familyHour && `activity:${currentCategory}` === c.ty)) ? " sel" : "")
                 }
                 onClick={() => { if (reason) return; if (!c.exceptional || window.confirm(`Usare comunque ${c.name} alla ${open.h}ª ora? Tipo occupato: ${c.typeLabel || c.ty}.`)) onAssign(c.id, !!c.exceptional, c.ty); }}
               >
@@ -156,10 +156,11 @@ export function CandidateDrawer({
                               : c.ty === "SPECIAL"
                                 ? "Entrata / uscita"
                                 : c.ty)}
-                      {(c.ty === "POT" || c.ty === "D") ? " · " + (c.loc || "sede ignota") : ""}
+                      {(c.familyHour || c.ty === "POT" || c.ty === "D") ? " · " + (c.loc || "sede ignota") : ""}
                     </span>
                   </span>
                   {c.exceptional && <b className="exception-action">Usa comunque…</b>}
+                  {c.expiredRecovery && <b className="badge">⚠︎ Scaduta</b>}
                   <span className="tag">
                     {c.tag}
                     {cross ? " · altra sede" : ""}

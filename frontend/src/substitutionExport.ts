@@ -65,7 +65,7 @@ export function projectExport(data: Data, day: string, choice: CampusChoice,
       const unconfirmed = data.confirmationStates?.[r.k] === false;
       return { period: r.h, absent: r.ids.map(name).join(' / '), classe: r.label || r.c,
         room: [r.aula, campusLabel(campus)].filter(Boolean).join(' / '),
-        substitute: a ? (specialLabel(r.k) || name(a.v)) + (unconfirmed ? ' (NON CONFERMATA)' : '') : '', type: a && a.t !== 'SPECIAL' ? (a.t === 'PAID' ? 'A pagamento' : a.t === 'CP' ? 'Compresenza - POT' : a.t === 'CA' ? 'Compresenza - ALF' : a.t === 'CG' ? 'Compresenza articolazione' : a.t) : '' };
+        substitute: a ? (specialLabel(r.k) || name(a.v)) + (unconfirmed ? ' (NON CONFERMATA)' : '') : '', type: a && a.t !== 'SPECIAL' ? (a.t === 'PAID' ? 'A pagamento' : a.t === 'CG' ? 'Compresenza articolazione' : data.typeLabels?.[a.t] || a.t) : '' };
     }).sort((a, b) => a.period - b.period || a.classe.localeCompare(b.classe, 'it'));
     return { campus, rows, classes, companions, available };
   });

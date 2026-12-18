@@ -9,7 +9,7 @@ function component(file, confirm = () => true) {
   const react = {
     useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = initial; return [slots[i], v => slots[i] = typeof v === 'function' ? v(slots[i]) : v]; },
     useRef: () => ({ current: null }),
-    useEffect(fn) { if (!effects.length) effects.push(fn); },
+    useEffect(fn) { effects.push(fn); },
   };
   const exports = {};
   const jsx = (type, props) => ({ type, props });
@@ -21,10 +21,34 @@ function component(file, confirm = () => true) {
   return { render(props) { cursor = 0; const tree = Object.values(exports)[0](props); const nodes = []; function walk(n) { if (Array.isArray(n)) return n.forEach(walk); if (!n || typeof n !== 'object') return; nodes.push(n); walk(n.props?.children); } walk(tree); return nodes; }, start() { effects.forEach(f => f()); } };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
+test('expired recovery candidates show a warning', () => {
+  const c = component('src/CandidateDrawer.tsx');
+  const nodes = c.render({ open: { h: 5, c: '1A', ids: [] }, name: x => x, busy: false, onClose() {}, onAssign() {}, cands: [
+    { id: 'expired', name: 'Teacher', ty: 'RP', expiredRecovery: true, why: '', total: 0, today: 0 },
+  ] });
+  assert.ok(nodes.some(n => n.props?.className === 'badge' && n.props.children === '⚠︎ Scaduta'));
+});
+test('POT family membership preserves independent availability', async () => {
+  const c = component('src/HourTypes.tsx');
+  const policy = { label: 'CPO', available: false, visible: true, school: true, color: 'blue' };
+  const api = async (_url, body) => { if (!body) return { types: { 'code:CPO': policy }, needsReimport: false }; Object.assign(policy, body); return {}; };
+  const props = { api }; c.render(props); c.start(); await settle();
+  const headings = c.render(props).filter(n => n.type === 'h2').map(n => n.props.children);
+  assert.deepEqual(headings, ['Famiglie di ore', 'Tipi di ora']);
+  const search = () => c.render(props).find(n => n.type === 'input' && n.props.type === 'search');
+  search().props.onChange({ target: { value: 'cp' } });
+  c.render(props).find(n => n.type === 'button' && Array.isArray(n.props.children) && n.props.children[0] === 'CPO').props.onClick(); await settle();
+  assert.equal(policy.potFamily, true);
+  assert.equal(policy.available, false);
+  assert.ok(c.render(props).some(n => n.props?.children === 'POT/CPO'));
+  c.render(props).find(n => n.props?.['aria-label'] === 'Rimuovi CPO dalla famiglia POT').props.onClick(); await settle();
+  assert.equal(policy.potFamily, false);
+  assert.equal(policy.available, false);
+});
 test('type controls retain saved values on failure and update after successful save', async () => {
   const c = component('src/HourTypes.tsx'); let fail = false; const calls = [];
   const policy = { label: 'PE', available: false, visible: true, school: null, color: 'blue' };
-  const api = async (url, body) => { calls.push(body); if (!body) return { types: { 'code:PE': policy }, needsReimport: false }; if (fail) throw Error('Save failed'); Object.assign(policy,body); return { 'code:PE': { ...policy, ...body } }; };
+  const api = async (url, body) => { calls.push(body); if (url === 'recovery-settings') return {showExpired: false}; if (!body) return { types: { 'code:PE': policy }, needsReimport: false }; if (fail) throw Error('Save failed'); Object.assign(policy,body); return { 'code:PE': { ...policy, ...body } }; };
   const props = { api }; c.render(props); c.start(); await settle();
   const control = () => c.render(props).find(n => n.props?.['aria-label'] === 'PE: Disponibile per supplenze');
   fail = true; await control().props.onChange({ target: { checked: true } }); await settle();
@@ -33,6 +57,16 @@ test('type controls retain saved values on failure and update after successful s
   fail = false; control().props.onChange({ target: { checked: true } }); await settle();
   assert.equal(control().props.checked, true);
   assert.equal(calls.filter(Boolean).at(-1).id, 'code:PE'); assert.equal(calls.filter(Boolean).at(-1).school, null);
+});
+test('administrator can enable expired recoveries', async () => {
+  const c = component('src/RecoverySettings.tsx'); const calls = [];
+  const api = async (url, body) => { calls.push([url, body]); return url === 'recovery-settings' ? {showExpired: body?.showExpired ?? false} : {types: {}, needsReimport: false}; };
+  const props = { api }; c.render(props); c.start(); await settle();
+  const checkbox = () => c.render(props).find(n => n.type === 'label' && n.props.children?.[1] === ' Mostra ore da recuperare scadute').props.children[0];
+  assert.equal(checkbox().props.checked, false);
+  checkbox().props.onChange({target:{checked:true}}); await settle();
+  assert.equal(checkbox().props.checked, true);
+  assert.equal(calls.at(-1)[1].showExpired, true);
 });
 test('occupied candidates require confirmation and hard blocked buttons stay disabled', () => {
   for (const [ty, label] of [['C', 'Compresenza ITP'], ['PAID', 'A pagamento · Impegnato nell’orario']]) for (const accepted of [false, true]) {

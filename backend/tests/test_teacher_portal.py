@@ -90,6 +90,17 @@ class TeacherPortalTest(unittest.TestCase):
         self.assertEqual(self.admin.post('/api/teacher-access',json={'rows':[self.row('rp',enabled=False,revision=4)]}).status_code,200)
         self.assertEqual(c.get('/api/teacher/auth/session').status_code,401)
 
+    def test_personal_timetable_displays_current_family_label(self):
+        history = self.history
+        history['versions'][0]['dataset']['lessons']['rp|lun|2'].update(activities=['CPO'], special='')
+        store = Store(str(self.path))
+        with store.connect() as db:
+            store.write(db, 'timetables', history)
+            store.write(db, 'hourTypes', {'code:CPO': {'label':'CPO','available':True,'visible':True,'school':True,'color':'blue','potFamily':True}})
+        c = self.login()
+        period = next(p for p in c.get('/api/teacher/timetable',params={'day':DAY}).json()['periods'] if p['hour']==2)
+        self.assertEqual(period['activities'], ['POT/CPO'])
+
     def test_personal_projection_dates_and_replacements(self):
         c=self.login()
         result=c.get('/api/teacher/timetable',params={'day':DAY})

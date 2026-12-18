@@ -26,6 +26,7 @@ import { SettingsGroup } from './SettingsGroup';
 import type { Row, Candidate, Data, AbsenceKind, Assignment, Teacher } from "./types";
 import { TimetableImport } from "./TimetableImport";
 import { HourTypes } from "./HourTypes";
+import { RecoverySettings } from "./RecoverySettings";
 import { PublicationSchedule } from './PublicationSchedule';
 import { CandidateDrawer } from "./CandidateDrawer";
 import { AttachmentField, RecordInfo, type ImageDraft, type AttachmentMap } from "./Attachments";
@@ -475,7 +476,10 @@ function Configuration() {
       {!!data?.warnings?.length && <details className="settings-disclosure"><summary>{data.warnings.length} anomalie da verificare</summary><pre className="settings-pre">{JSON.stringify(data.warnings, null, 2)}</pre></details>}
       <ReceptionImport api={api} onSummary={setReceptionSummary} revision={backupRevision} onImported={() => setBackupRevision(value => value + 1)} />
     </SettingsGroup>
-    <SettingsGroup title="Regole supplenze" description="Disponibilità e visibilità dei tipi di ora." status={hourSummary}>
+    <SettingsGroup title="Regole supplenze" description="Impostazioni per l’assegnazione delle supplenze." status="">
+      <RecoverySettings api={api} revision={backupRevision} />
+    </SettingsGroup>
+    <SettingsGroup title="Tipi di ora" description="Disponibilità, visibilità e famiglie dei tipi di ora." status={hourSummary}>
       <HourTypes api={api} onSummary={setHourSummary} revision={`${backupRevision}:${JSON.stringify(data)}`} />
     </SettingsGroup>
     <PaidBudgetSettings api={api} revision={backupRevision} />
@@ -1252,7 +1256,7 @@ function Supplenze() {
                             {assigned[r.k]
                               ? entryExitCellLabel(r.k, assigned) || name(assigned[r.k].v)
                               : "Scegli il supplente"}
-                            <small>{assigned[r.k]?.v === "UNCOVERED" ? "Nessun supplente trovato" : (assigned[r.k]?.t === "SPECIAL" ? "" : (assigned[r.k]?.t === "PAID" ? "A pagamento" : assigned[r.k]?.t === "MANUAL" ? "Manuale" : assigned[r.k]?.t === "CP" ? "Compresenza - POT" : assigned[r.k]?.t === "CA" ? "Compresenza - ALF" : assigned[r.k]?.t === "CG" ? "Compresenza articolazione" : assigned[r.k]?.t))}</small>
+                            <small>{assigned[r.k]?.v === "UNCOVERED" ? "Nessun supplente trovato" : (assigned[r.k]?.t === "SPECIAL" ? "" : (assigned[r.k]?.t === "PAID" ? "A pagamento" : assigned[r.k]?.t === "MANUAL" ? "Manuale" : assigned[r.k]?.t === "CG" ? "Compresenza articolazione" : data?.typeLabels?.[assigned[r.k]?.t] || assigned[r.k]?.t))}</small>
                           </button>
                           {!!data?.state.substitutionRefusals?.[day]?.[r.k]?.length && <small className="refusal-note">Ha già rifiutato: {data.state.substitutionRefusals[day][r.k].map((refusal, index) => {
                             const label = data.dataset.teachers[refusal.teacher]?.name || refusal.name;

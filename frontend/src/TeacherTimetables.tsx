@@ -2,7 +2,7 @@ import { Loading, LoadingRegion, paintLoading } from './Loading';
 import { ArticulationEditor } from './ArticulationEditor';
 import { useQuietRefresh } from './useQuietRefresh';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { buildTeacherTimetables, norm, teacherSearchText, DAYS, HOURS } from './timetables';
+import { buildTeacherTimetables, norm, teacherSearchText, DAYS, HOURS, inPotFamily, activityName } from './timetables';
 import { generateTimetablePdf, projectTimetableExport } from './timetablePdf';
 import { HourHelp } from './Tooltip';
 import type { Reception } from './Receptions';
@@ -19,16 +19,17 @@ type Dataset = {
 };
 type Group = { before: Record<string, Lesson | null>; after: Record<string, Lesson | null>; conflicts: { id: string; effective: string | null }[] };
 type Override = { id: string; teacher: string; start: string; end: string | null; reset: boolean; groups: Group[]; appointment?: string };
-type Orari = { generation?: number; effective: string | null; day: string; basis: string; version: string; imported: Dataset; editBaseline?: Dataset; dataset: Dataset; overrides: Override[]; hourTypes?: Record<string, { label: string; available: boolean }> };
+type HourPolicies = Record<string, { label: string; available: boolean; potFamily?: boolean }>;
+type Orari = { generation?: number; effective: string | null; day: string; basis: string; version: string; imported: Dataset; editBaseline?: Dataset; dataset: Dataset; overrides: Override[]; hourTypes?: HourPolicies };
 type Draft = { _generation?: number; teacher: string; start: string; end: string; cells: Record<string, Lesson | null>; links: string[][]; basis: string; reset: boolean };
 type Impact = { generation?: number; token: string; overlaps?: { day: string; key: string; message: string }[]; days: { day: string; assignments: string[]; issues: { key: string; message: string }[] }[] };
 type Deletion = { record: Override; basis: string; impact: Impact };
 const DAY_LABELS: Record<string, string> = { lun: 'Lun', mar: 'Mar', mer: 'Mer', gio: 'Gio', ven: 'Ven' };
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date());
 const dateLabel = (s: string) => s.split('-').reverse().join('/');
-export const isClassActivity = (l: Lesson | null | undefined) => !!l && ['POT', 'ALF', 'PE', 'RIT', 'DIS'].includes((l.activities?.length ? l.activities.join(',') : l.special) || '');
+export const isClassActivity = (l: Lesson | null | undefined, rules?: HourPolicies) => { const code = (l?.activities?.length ? l.activities.join(',') : l?.special) || ''; return code === 'DIS' || inPotFamily(code, rules); };
 export const supportHour = (l: Lesson | null | undefined, role?: string) => role === 'sostegno' && !!l?.classes?.length && !(l.activities?.length || l.special);
-export const editableHour = (l: Lesson | null | undefined) => !!l && (!l.classes?.length || (isClassActivity(l) && !!l.disabled)) && !!(l.activities?.length || l.special);
+export const editableHour = (l: Lesson | null | undefined, rules?: HourPolicies) => !!l && (!l.classes?.length || (isClassActivity(l, rules) && !!l.disabled)) && !!(l.activities?.length || l.special);
 export const movableHour = (l: Lesson | null | undefined, _role?: string) => !!l;
 export function moveHour(cells: Draft['cells'], source: string, target: string, role?: string) {
   if (!(source in cells) || !(target in cells) || source === target || !movableHour(cells[source], role) || (cells[target] && !movableHour(cells[target], role))) return cells;
@@ -234,7 +235,7 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
   const editedHour = classEdit && draft?.teacher === classEdit.teacher ? draft.cells[classEdit.slot] : undefined;
   const editRole = classEdit && (data?.imported?.teachers[classEdit.teacher]?.role || data?.dataset.teachers[classEdit.teacher]?.role);
   const editedActivity = classEdit?.kind || (editRole === 'sostegno' ? 'sostegno' : 'lezione');
-  const kindOptions = [{ value: '', label: 'Lezione' }, ...Object.entries({ ...Object.fromEntries(['POT', 'ALF', 'PE', 'RIT', 'DIS', 'UTC', 'UTS'].map(code => [`code:${code}`, { label: code, available: false }])), ...data?.hourTypes }).filter(([key]) => key.startsWith('code:')).map(([key, type]) => ({ value: key.slice(5), label: type.label })).sort((a, b) => a.label.localeCompare(b.label))];
+  const kindOptions = [{ value: '', label: 'Lezione' }, ...Object.entries({ ...Object.fromEntries(['POT', 'DIS', 'UTC', 'UTS'].map(code => [`code:${code}`, { label: code, available: false }])), ...data?.hourTypes }).filter(([key]) => key.startsWith('code:')).map(([key, type]) => ({ value: key.slice(5), label: activityName(type.label, data?.hourTypes) })).sort((a, b) => a.label.localeCompare(b.label))];
   const kindSuggestions = classEdit?.kindQuery !== undefined ? kindOptions.filter(option => norm(option.label).includes(norm(classEdit.kindQuery!))) : [];
   const chooseKind = (kind: string) => { if (classEdit) setClassEdit({ ...classEdit, kind, kindQuery: undefined, kindChanged: true }); setKindIndex(0); };
   const classSuggestions = classEdit?.query ? [...new Set([...(data?.dataset.classes || []), ...Object.values(data?.dataset.lessons || {}).flatMap(l => l.classes || [])])]
@@ -264,7 +265,7 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
       {view === 'teachers' && <><button type="button" className="ui-button" disabled={!data || data.day !== viewDay || dirty || busy || exporting || !grids.length} onClick={async () => {
         if (!ready || !data || data.day !== viewDay || dirty || busy || exporting) return;
         setExporting(true); setError('');
-        try { await paintLoading(); generateTimetablePdf(projectTimetableExport(data.dataset), data.day, data.effective).save(`orari-${data.day}.pdf`); }
+        try { await paintLoading(); generateTimetablePdf(projectTimetableExport(data.dataset, data.hourTypes), data.day, data.effective).save(`orari-${data.day}.pdf`); }
         catch (e) { setError(`Impossibile generare il PDF: ${e instanceof Error ? e.message : String(e)}`); }
         finally { setExporting(false); }
       }}>{exporting ? <Loading label="Generazione…" reserve="Scarica PDF completo" /> : 'Scarica PDF completo'}</button>
@@ -281,7 +282,7 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
     </div>
     {error && !draft && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}
     <LoadingRegion pending={loading || busy} label={busy ? "Elaborazione…" : undefined} blocked={!ready || busy || exporting} error={loadError} retry={() => void quietRefresh().catch(() => {})}>
-    {view === 'classes' ? <ClassTimetables dataset={data?.dataset} query={query} scope={viewDay} ready={ready && data?.day === viewDay} /> : <>
+    {view === 'classes' ? <ClassTimetables dataset={data?.dataset} hourTypes={data?.hourTypes} query={query} scope={viewDay} ready={ready && data?.day === viewDay} /> : <>
     {data && !filtered.length && <p>Nessun docente trovato.</p>}
     <div inert={groupDirty}><ProgressiveTimetables scope={`${viewDay}|${norm(query)}`} ready={ready && data?.day === viewDay}>{filtered.map(g => <TimetableCard key={g.id} render={() => {
       const staffing = data?.dataset.teachers[g.id];
@@ -317,7 +318,7 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
           {error && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}
           <p className="orari-edit-hint">Trascina per spostare o scambiare · Seleziona una cella per aggiungere o modificare un’ora</p>
           <span className="sr-only">Per spostare con la tastiera: Alt e frecce su un’ora modificabile.</span>
-          {review && <details className="orari-conflicts"><summary>Modifiche sospese: orario di partenza cambiato</summary><p>Ricrea le modifiche sulla nuova base oppure salva per scartarle.</p>{current?.groups.filter(group => group.conflicts.some(c => !c.effective || c.effective <= viewDay)).map((group, i) => <p key={i}>{Object.entries(group.after).map(([slot, l]) => `${DAY_LABELS[slot.split('|')[0]]} ${slot.split('|')[1]}ª: ${l ? (l.activities || [l.special]).join('/') : 'vuota'}`).join(' · ')}</p>)}</details>}
+          {review && <details className="orari-conflicts"><summary>Modifiche sospese: orario di partenza cambiato</summary><p>Ricrea le modifiche sulla nuova base oppure salva per scartarle.</p>{current?.groups.filter(group => group.conflicts.some(c => !c.effective || c.effective <= viewDay)).map((group, i) => <p key={i}>{Object.entries(group.after).map(([slot, l]) => `${DAY_LABELS[slot.split('|')[0]]} ${slot.split('|')[1]}ª: ${l ? (l.activities || [l.special || '']).map(code => activityName(code, data?.hourTypes)).join('/') : 'vuota'}`).join(' · ')}</p>)}</details>}
           {draft.reset && <p className="orari-edit-hint" role="status">Ripristino dell’orario originale dal {dateLabel(draft.start)} · Salva per confermare</p>}
           {impact && <div className="orari-impact" aria-label="Conferma modifica"><p>{impact.days.reduce((sum, d) => sum + d.issues.length, 0)} assegnazioni da verificare. Le assegnazioni restano conservate.</p>{impact.overlaps?.map(i => <p key={`${i.day}|${i.key}|${i.message}`}>{dateLabel(i.day)} · {i.key}: {i.message}</p>)}<details><summary>Mostra dettagli</summary>{impact.days.filter(d => d.issues.length > 0).map(d => <div key={d.day}><p>{dateLabel(d.day)}</p>{d.issues.map(i => <p key={i.key}>{i.key}: {i.message}</p>)}</div>)}</details><button className="ui-button ui-button-primary" disabled={busy} onClick={() => save(impact)}>Conferma e salva</button> <button className="ui-button" disabled={busy} onClick={() => setImpact(undefined)}>Indietro</button></div>}
         </>}
@@ -326,14 +327,14 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
           const activity = value?.activities?.[0] || value?.special || '';
           const role = data?.imported?.teachers[g.id]?.role || data?.dataset.teachers[g.id]?.role;
           const movable = movableHour(value, role);
-          const special = editableHour(value), disabled = !!value?.disabled;
-          const label = cell ? [...cell.classes, ...cell.codes].join(' · ') : '';
+          const special = editableHour(value, data?.hourTypes), disabled = !!value?.disabled;
+          const label = cell ? [...cell.classes, ...cell.codes.map(code => activityName(code, data?.hourTypes))].join(' · ') : '';
           const site = cell?.site === 'centrale' ? 'C' : cell?.site === 'succursale' ? 'S' : '?';
           const content = cell && <><span title={`${label} · ${site === 'C' ? 'Centrale' : site === 'S' ? 'Succursale' : 'Sede ignota'}`} className={`orari-session campus-${cell.site || 'unknown'}${special ? ' orari-special' : ''}${disabled ? ' orari-disabled' : ''}`}><span className="orari-session-label">{label}</span><span className="orari-session-meta">{cell.partners.length > 0 && <span className="orari-partners">Comp.</span>}<span className="orari-site" title={site === 'C' ? 'Centrale' : site === 'S' ? 'Succursale' : 'Sede ignota'}>{site}</span></span></span>{disabled && <span className="sr-only">Ora disabilitata: solo in caso di necessità</span>}</>;
           const destination = editing && drag?.target === slot;
           return <td key={d} data-timetable-slot={slot} data-teacher={g.id} className={(cell?.partners.length ? 'orari-shared ' : '') + (destination ? 'orari-destination' : '')}>
             {(data?.dataset.studentGroups || []).filter(group => group.teacher === g.id && group.day === d && group.hour === h).map(group => <span key={group.id} className={`orari-group campus-${group.site}`}><strong>Gruppo · {groupLabel(group)}</strong><small>{group.room} · {group.site === 'centrale' ? 'C' : 'S'}{cell || receptionsBySlot.has(`${g.id}|${d}|${h}`) ? ' · Sovrapposizione' : ''}</small></span>)}
-            {data?.dataset.excludedPOT?.[`${g.id}|${d}|${h}`] && <span className="staffing-excluded"><del>POT</del> · non ereditato</span>}
+            {data?.dataset.excludedPOT?.[`${g.id}|${d}|${h}`] && <span className="staffing-excluded"><del>{(data.dataset.excludedPOT[`${g.id}|${d}|${h}`].activities || []).filter(code => inPotFamily(code, data.hourTypes)).map(code => activityName(code, data.hourTypes)).join(' / ') || 'POT'}</del> · non ereditato</span>}
             {receptionsBySlot.get(`${g.id}|${d}|${h}`)?.map(reception => <HourHelp key={`${d}|${h}`} text={`Ricevimento · ${DAY_LABELS[d]} ${h}ª · ${reception.time || 'Orario non specificato'} · ${reception.site || 'Sede da verificare'}${reception.location ? ' · ' + reception.location : ''}${cell ? ' · Sovrapposizione con attività in orario' : ''}`}><span className="orari-reception">R{cell ? ' · Sovrapposizione' : ''}</span></HourHelp>)}
             {editing && movable ? <><button type="button" className={'orari-cell-button' + (drag?.slot === slot ? ' orari-drag-source' : '')} disabled={busy} aria-label={`Modifica ${supportHour(value, role) ? 'sostegno ' : activity ? activity + ' ' : ''}${DAY_LABELS[d]} ${h}ª ${label}`}
               onKeyDown={e => {
@@ -366,7 +367,7 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
               }}
               onPointerCancel={() => { pointer.current = undefined; setDrag(undefined); suppressClick.current = false; }}
               onClick={e => openHour(g.id, slot, e?.currentTarget)} onDoubleClick={e => openHour(g.id, slot, e?.currentTarget)}>{content}</button>
-              {activity === 'POT' && (value?.activities?.length || 0) <= 1 && <button type="button" className="ui-button" disabled={busy} aria-pressed={disabled} aria-label={`${disabled ? 'Riattiva' : 'Disabilita'} ${DAY_LABELS[d]} ${h}ª ${label}`} onClick={() => togglePot(slot)}>{disabled ? 'Riattiva' : 'Disabilita'}</button>}
+              {inPotFamily(activity, data?.hourTypes) && (value?.activities?.length || 0) <= 1 && <button type="button" className="ui-button" disabled={busy} aria-pressed={disabled} aria-label={`${disabled ? 'Riattiva' : 'Disabilita'} ${DAY_LABELS[d]} ${h}ª ${label}`} onClick={() => togglePot(slot)}>{disabled ? 'Riattiva' : 'Disabilita'}</button>}
               </>
               : editing && !value ? <button type="button" className="orari-cell-button" disabled={busy} aria-label={`Aggiungi ora ${DAY_LABELS[d]} ${h}ª`} onClick={e => openHour(g.id, slot, e.currentTarget)}>+</button>: cell?.partners.length ? <HourHelp text={'Compresenza: ' + cell.partners.map(name).join(', ')}>{content}</HourHelp> : content}
           </td>;
@@ -416,14 +417,14 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
       }}>Applica</button></div>
     </dialog>}
     {drag && dragged && <div className="orari-drag-preview" aria-hidden="true" style={{ left: drag.x + 14, top: drag.y + 14 }}>
-      <span className={`orari-session orari-special campus-${dragged.site || 'unknown'}${dragged.disabled ? ' orari-disabled' : ''}`}><span>{[...(dragged.classes || []), ...(dragged.activities || (dragged.special ? [dragged.special] : []))].join(' · ')}</span><span className="orari-site">{dragged.site === 'centrale' ? 'C' : dragged.site === 'succursale' ? 'S' : '?'}</span></span>
+      <span className={`orari-session orari-special campus-${dragged.site || 'unknown'}${dragged.disabled ? ' orari-disabled' : ''}`}><span>{[...(dragged.classes || []), ...(dragged.activities || (dragged.special ? [dragged.special] : [])).map(code => activityName(code, data?.hourTypes))].join(' · ')}</span><span className="orari-site">{dragged.site === 'centrale' ? 'C' : dragged.site === 'succursale' ? 'S' : '?'}</span></span>
       <small>{drag.target ? `${draft?.cells[drag.target] ? 'Scambia' : 'Sposta'} · ${DAY_LABELS[drag.target.split('|')[0]]} ${drag.target.split('|')[1]}ª` : 'Posizione non disponibile'}</small>
     </div>}
   </section>;
 }
 
 
-export function ClassTimetables({ dataset, query, scope, ready }: { dataset?: Dataset; query: string; scope: string; ready: boolean }) {
+export function ClassTimetables({ dataset, hourTypes, query, scope, ready }: { dataset?: Dataset; hourTypes?: HourPolicies; query: string; scope: string; ready: boolean }) {
   const classes = useMemo(() => {
     if (!dataset) return [];
     const slots = new Map<string, Map<string, { teacher: string; lesson?: Lesson; group?: StudentGroup }[]>>();
@@ -450,7 +451,7 @@ export function ClassTimetables({ dataset, query, scope, ready }: { dataset?: Da
       const conflict = dataset?.articulations?.conflicts.some(s => s.class === className && s.slot === slot);
       const groupNames = scope?.groups?.map(id => dataset?.articulations?.groups.find(g => g.id === id)?.name || id).join(', ');
       const articulation = conflict || (scope && scope.groups === null) ? 'Articolazione da verificare' : groupNames ? `${className} [${groupNames}]` : '';
-      const details = group ? `Gruppo · ${groupLabel(group)} · ${group.room}` : [articulation, ...(lesson?.activities || (lesson?.special ? [lesson.special] : [])), lesson?.room].filter(Boolean).join(' · ');
+      const details = group ? `Gruppo · ${groupLabel(group)} · ${group.room}` : [articulation, ...(lesson?.activities || (lesson?.special ? [lesson.special] : [])).map(code => activityName(code, hourTypes)), lesson?.room].filter(Boolean).join(' · ');
       return <span key={`${teacher}-${i}`} className={`orari-session campus-${site || 'unknown'}${lesson?.disabled ? ' orari-disabled' : ''}`}><span className="orari-session-label">{teacherName}{details && <><br /><small>{details}</small></>}</span><span className="orari-site" title={site === 'centrale' ? 'Centrale' : site === 'succursale' ? 'Succursale' : 'Sede ignota'}>{site === 'centrale' ? 'C' : site === 'succursale' ? 'S' : '?'}</span></span>;
     })}</td>)}</tr>)}</tbody></table>
   </div>)}</ProgressiveTimetables></>;

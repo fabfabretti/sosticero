@@ -34,6 +34,14 @@ test('CSV preserves totals, filters, denominators and safely quotes spreadsheet 
   assert.ok(reporting.reportCsv({ ...fixture, end: '2999-01-01' }).includes('Il periodo include date future'));
 });
 
+test('CSV uses the current POT family label while retaining separate counts', () => {
+  const data = { ...fixture, types: { POT: 1, ALF: 2 }, typeLabels: { POT: 'POT', ALF: 'POT/ALF' }, daily: [{ ...fixture.daily[0], coverageTypes: { POT: 1, ALF: 2 } }] };
+  const csv = reporting.reportCsv(data);
+  assert.ok(csv.includes('"POT";"1"'));
+  assert.ok(csv.includes('"POT/ALF";"2"'));
+  assert.ok(csv.includes('"Data · uso coperture";"POT";"POT/ALF"'));
+});
+
 function screen(storage) {
   let cursor = 0;
   const slots = [], effects = [], requests = [];

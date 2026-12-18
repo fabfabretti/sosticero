@@ -85,6 +85,15 @@ class DisplayTest(unittest.TestCase):
         with patch('backend.display.campus_notice_groups', return_value={}):
             self.assertNotIn('unconfirmed', project(self.ds, self.state, DAY, 'centrale')['teachers'][0]['slots'][0])
 
+    def test_family_label_uses_current_policy(self):
+        self.state['asg'][DAY]['absent|2|1A']['t'] = 'activity:CPO'
+        self.ds['_hourTypes'] = {'code:CPO': {'potFamily': True}}
+        kind = project(self.ds, self.state, DAY, 'centrale')['teachers'][0]['slots'][0]['kind']
+        self.assertEqual(kind, 'POT/CPO')
+        self.ds['_hourTypes']['code:CPO']['potFamily'] = False
+        kind = project(self.ds, self.state, DAY, 'centrale')['teachers'][0]['slots'][0]['kind']
+        self.assertEqual(kind, 'CPO')
+
     def test_other_campus_special_actions_orphans_and_unknown_campus(self):
         for special in ('ENTRA', 'ESCE', 'UNCOVERED'):
             state = copy.deepcopy(self.state)

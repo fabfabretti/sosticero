@@ -24,9 +24,11 @@ export type Candidate = {
   sameCdc?: boolean;
   convenient?: boolean;
   rpHours?: number;
+  expiredRecovery?: boolean;
   paidCount?: number;
   exceptional?: boolean;
   typeLabel?: string;
+  familyHour?: boolean;
   color?: string;
   id: string;
   name: string;
@@ -48,6 +50,7 @@ export type PermitRecovery = { id: string; deadline: string; recovered: number; 
 export type Assignment = { note?: string; manualPaid?: boolean; v: string; t: string; c: string; notified?: boolean; assignedBy?: string; permitId?: string; communicated?: boolean; accepted?: boolean };
 export type CampusNotice = { day: string; teacher: string; origin: string; destination: string; rows: Row[]; fingerprint: string; communicated: boolean; accepted: boolean };
 export type Data = {
+  typeLabels?: Record<string, string>;
   campusNotices?: Record<string, CampusNotice>;
   confirmationStates?: Record<string, boolean>;
   continuousAbsences?: Record<string, number[]>;

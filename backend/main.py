@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, StrictInt, StrictBool, StrictStr
 from .domain import DAYS, absences, normalize_dataset, rows, candidates, manual_candidates, consultation, validate_assignment, default_availability, auto_availability, HOURS, SITES, lesson, validate_permit, CDC_NAMES
 from .storage import Store, EMPTY
 from . import backup, attachments, concurrency, auth, display, publication, teacher_access, confirmation
-from .hour_types import merge_types, validate_types
+from .hour_types import activity_label, merge_types, validate_types
 from . import statistics, recovery, timetables, overrides, teacher_names, availability, receptions, paid, appointments, paid_finance, permit_context, student_groups, articulations
 from zoneinfo import ZoneInfo
 from hashlib import sha256
@@ -137,10 +137,12 @@ def create_app(path=None, seed=None):
         value = store.read(db, 'timetables')
         if value is not None:
             value['_overrides'] = store.read(db, 'timetableOverrides', overrides.empty())
+            value['_hourTypes'] = store.read(db, 'hourTypes', {})
             value['_receptions'] = store.read(db, 'receptions', receptions.empty())
             value['_studentGroups'] = store.read(db, 'studentGroupHours', student_groups.empty())
             value['_articulations'] = store.read(db, 'articulations', articulations.empty())
             value['_appointments'] = store.read(db, 'teacherAppointments', appointments.empty())
+            value['_showExpiredRecoveries'] = store.read(db, 'showExpiredRecoveries', False)
         return value
 
     def canonical_names(db):
@@ -229,6 +231,19 @@ def create_app(path=None, seed=None):
             store.write(db, "hourTypes", merged)
         return merged
 
+    @app.get('/api/recovery-settings')
+    def get_recovery_settings():
+        with store.connect() as db:
+            return {'showExpired': store.read(db, 'showExpiredRecoveries', False)}
+
+    @app.post('/api/recovery-settings')
+    def set_recovery_settings(data: dict):
+        if set(data) != {'showExpired'} or type(data['showExpired']) is not bool:
+            raise ValueError('Configurazione recuperi non valida.')
+        with store.connect() as db:
+            store.write(db, 'showExpiredRecoveries', data['showExpired'])
+        return data
+
     @app.get("/api/hour-types")
     def get_types():
         with store.connect() as db:
@@ -246,9 +261,9 @@ def create_app(path=None, seed=None):
             expected = data.pop('expected', None)
             if isinstance(key, str) and key in current and expected != concurrency.digest(current[key]):
                 raise HTTPException(409, 'Regola modificata: ricarica i valori salvati.')
-            if not isinstance(key, str) or key not in current or set(data) != {"id", "available", "visible", "school"}:
+            if not isinstance(key, str) or key not in current or set(data) not in ({"id", "available", "visible", "school"}, {"id", "available", "visible", "school", "potFamily"}):
                 raise ValueError("Tipo di ora non valido.")
-            value = dict(current[key], **{k: data[k] for k in ("available", "visible", "school")})
+            value = dict(current[key], **{k: data[k] for k in ("available", "visible", "school", "potFamily") if k in data})
             validate_types({key: value})
             current[key] = value
             store.write(db, "hourTypes", current)
@@ -330,7 +345,10 @@ def create_app(path=None, seed=None):
                 today = datetime.now(ZoneInfo('Europe/Rome')).date().isoformat()
                 days = appointments.absence_dates(history, today)
                 facts = timetables.sync(history, state, facts, days)
-        return statistics.report(facts, campus, period, start, end, state=state, teachers=teachers)
+        result = statistics.report(facts, campus, period, start, end, state=state, teachers=teachers)
+        rules = history.get('_hourTypes', {}) if history else {}
+        result['typeLabels'] = {code: activity_label(code, rules) for code in result['types']}
+        return result
 
     @app.get('/api/paid-availability')
     def get_paid(day: date | None = None):
@@ -444,6 +462,7 @@ def create_app(path=None, seed=None):
         selected = timetables.version(history, d)
         notices = campus_notices.groups(ds, state, d)
         return dict(groupReviews=student_groups.reviews(ds, state, d), campusNotices=notices, confirmationStates=confirmation.statuses(state, d, notices), continuousAbsences=appointments.derived(ds, d), effectiveAbsences=absences(state, d, ds), concurrency=concurrency.snapshot(state, ds, d), dataset=display, state=state, rows=rs, issues=problems, references=timetables.reference_issues(history, state, d, active=ds),
+                    typeLabels={name: activity_label(key[5:], rules) for key in rules if key.startswith('code:') for name in (key[5:], 'activity:' + key[5:])},
                     recoveryRequests=recovery.request_details(state, d),
                     timetable=dict(id=selected['id'], effective=selected['effective']), autoDis={d: auto_availability(ds, state, d)})
 
@@ -592,7 +611,7 @@ def create_app(path=None, seed=None):
                 if cell or group:
                     cell = cell or {}
                     periods.append(dict(hour=hour, group=group, classes=cell.get('classes', []), room=cell.get('room'),
-                                        site=cell.get('site'), activities=cell.get('activities') or ([cell['special']] if cell.get('special') else []), groups=[group] if group else []))
+                                        site=cell.get('site'), activities=[activity_label(code, history.get('_hourTypes', {})) for code in (cell.get('activities') or ([cell['special']] if cell.get('special') else []))], groups=[group] if group else []))
             return dict(day=viewed.isoformat(), status='ready', teacher=dict(name=teacher['name']), periods=periods)
 
     @app.get('/api/staffing')
@@ -1491,10 +1510,12 @@ def create_app(path=None, seed=None):
             images = attachments.export(db, state)
             labels = canonical_names(db)
             finance = store.read(db, 'paidFinance', paid_finance.empty())
-        return dict(schema=15, articulations=history['_articulations'], teacherQualificationsVersion=1, studentGroupHours=history['_studentGroups'], paidFinance=finance, teacherAppointments=history['_appointments'], receptions=history['_receptions'], teacherNames=labels, timetables={k: v for k, v in history.items() if not k.startswith('_')}, timetableOverrides=history['_overrides'], attachments=images, datasetId='v1:'+','.join(sorted(ds['teachers'])), hourTypes=rules, statistics=facts, **state)
+        return dict(schema=15, showExpiredRecoveries=history['_showExpiredRecoveries'], articulations=history['_articulations'], teacherQualificationsVersion=1, studentGroupHours=history['_studentGroups'], paidFinance=finance, teacherAppointments=history['_appointments'], receptions=history['_receptions'], teacherNames=labels, timetables={k: v for k, v in history.items() if not k.startswith('_')}, timetableOverrides=history['_overrides'], attachments=images, datasetId='v1:'+','.join(sorted(ds['teachers'])), hourTypes=rules, statistics=facts, **state)
 
     @app.post('/api/import')
     def import_state(data: dict, preview: bool = False):
+        if type(data.get('showExpiredRecoveries', False)) is not bool:
+            raise ValueError('Configurazione recuperi non valida.')
         with store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             history = timetables.validate(data.get('timetables'), data.get('teacherAppointments') if data.get('schema') in (10, 11, 12, 13, 14, 15) else None) if data.get('schema') in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) else read_history(db)
@@ -1629,6 +1650,7 @@ def create_app(path=None, seed=None):
             store.write(db, 'teacherAppointments', history['_appointments'])
             store.write(db, 'paidFinance', finance)
             store.write(db, 'teacherQualificationsVersion', 1)
+            store.write(db, 'showExpiredRecoveries', data.get('showExpiredRecoveries', False))
         return {'ok': True, 'overrides': restore_review}
 
     @app.post('/api/import/preview')

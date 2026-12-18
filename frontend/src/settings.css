@@ -34,11 +34,16 @@
 .settings-list li > div { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
 .settings-list small { display: block; margin-top: 2px; }
 .settings fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-.settings .hour-type-head, .settings .hour-type-row { display: grid; grid-template-columns: minmax(140px, 1.3fr) repeat(3, minmax(110px, 1fr)); align-items: center; gap: var(--ui-gap); padding-block: var(--ui-gap); }
+.settings .hour-type-head, .settings .hour-type-row { display: grid; grid-template-columns: minmax(140px, 1.3fr) repeat(3, minmax(100px, 1fr)); align-items: center; gap: var(--ui-gap); padding-block: var(--ui-gap); }
 .settings .hour-type-head { font-size: 12px; color: var(--mute); }
 .settings .hour-type-row { border-top: 1px solid var(--ui-border); }
 .settings .hour-type-row small { display: block; font-size: 12px; color: var(--mute); }
 .settings .hour-type-row label { display: flex; align-items: center; gap: var(--ui-gap); min-height: 44px; cursor: pointer; }
+.settings .hour-type-rules { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--ui-border); }
+.settings .hour-families h3 { margin-bottom: 4px; }
+.settings .hour-family-search { max-width: 340px; }
+.settings .hour-family-search .sug { position: static; width: 100%; max-height: 220px; overflow: auto; }
+.settings .hour-families .paid-slot-teachers { max-width: 340px; margin-top: 12px; }
 .settings .mobile-label { display: none; }
 @media (max-width: 650px) {
   .settings { padding: 16px 12px; }
