@@ -72,7 +72,7 @@ export function AvailabilityTable({ data, selected = defaultSelection }: { data:
   </div>;
 }
 
-export function StatsAvailability({ campus, onReady }: { campus: string; preview: boolean; onReady: (ready: boolean) => void }) {
+export function StatsAvailability({ campus, preview, onReady }: { campus: string; preview: boolean; onReady: (ready: boolean) => void }) {
   const [date, setDate] = useState(todayInRome());
   const [selected, setSelected] = useState<Category[]>(defaultSelection);
   const [data, setData] = useState<AvailabilityReport>();
@@ -98,18 +98,19 @@ export function StatsAvailability({ campus, onReady }: { campus: string; preview
     <div className="stats-panel-heading"><h2>A disposizione</h2>
       <div className="availability-date"><button className="ui-button" aria-label="Settimana precedente" disabled={!date} onClick={() => moveWeek(-7)}>‹</button><label>Settimana del <input type="date" value={date} onChange={e => setDate(e.target.value)} /></label><button className="ui-button" aria-label="Settimana successiva" disabled={!date} onClick={() => moveWeek(7)}>›</button></div>
     </div>
-    <p className="stats-method">Disponibilità sulla carta · {campusName(campus)}. Orario e modifiche di Orari, senza sottrarre assenze o supplenze giornaliere.</p>
+    {!preview && <p className="stats-method">Disponibilità sulla carta · {campusName(campus)}. Orario e modifiche di Orari, senza sottrarre assenze o supplenze giornaliere.</p>}
     <div className="site-filter availability-switch" role="group" aria-label="Tipo di disponibilità">
       {(Object.keys(categories) as Category[]).map(category => <button key={category} className={selected.includes(category) ? "active" : ""} aria-pressed={selected.includes(category)} onClick={() => setSelected(selected.includes(category) ? selected.filter(value => value !== category) : [...selected, category])}>{categories[category]}</button>)}
     </div>
     {!date && <p role="alert">Seleziona una data per vedere la settimana.</p>}
 
     <LoadingRegion local pending={loading} blocked={!ready} error={loadError} retry={() => void refresh().catch(() => {})}>{data && <>
+      {preview && <p className="stats-method">{campusName(campus)} · {data.start} — {data.end}</p>}
       <AvailabilityTable data={data} selected={selected} />
       <p className="availability-ratio"><strong>POT disponibili: {fmt(data.pot.enabled)} / {fmt(data.pot.total)} ore · {fmt(data.pot.percentage)}{data.pot.percentage === null ? "" : "%"}</strong><span>Riferimento atteso: {data.pot.reference}%</span></p>
-      <p className="stats-method">Ore della famiglia POT abilitate / totale in orario nella settimana {data.start} — {data.end}. Ore disabilitate incluse nel totale; recuperi esclusi. {data.pot.total === 0 && "Nessuna ora POT o della sua famiglia nella sede selezionata."}</p>
-      {data.unknown.hours > 0 && <p className="stats-method">{fmt(data.unknown.hours)} ore senza sede verificabile, di cui {fmt(data.unknown.pot)} della famiglia POT: incluse solo in Entrambi.</p>}
+      {!preview && <p className="stats-method">Ore della famiglia POT abilitate / totale in orario nella settimana {data.start} — {data.end}. Ore disabilitate incluse nel totale; recuperi esclusi. {data.pot.total === 0 && "Nessuna ora POT o della sua famiglia nella sede selezionata."}</p>}
+      {!preview && data.unknown.hours > 0 && <p className="stats-method">{fmt(data.unknown.hours)} ore senza sede verificabile, di cui {fmt(data.unknown.pot)} della famiglia POT: incluse solo in Entrambi.</p>}
     </>}</LoadingRegion>
-    <p className="stats-method">Attiva o disattiva le categorie da includere nella tabella. Potenziamenti disponibili: attività abilitate nell’orario. Recuperi permesso: ore favorevoli con debito recuperabile alla data, incluse le ore scadute se abilitate in Configurazione. A pagamento: disponibilità a pagamento compatibili con la sede. Ogni docente conta una volta per cella, anche in più categorie. Le sedi incerte sono indicate come da verificare. I recuperi sono opportunità alternative: la stessa ora da recuperare può apparire in più celle e non va sommata.</p>
+    {!preview && <p className="stats-method">Attiva o disattiva le categorie da includere nella tabella. Potenziamenti disponibili: attività abilitate nell’orario. Recuperi permesso: ore favorevoli con debito recuperabile alla data, incluse le ore scadute se abilitate in Configurazione. A pagamento: disponibilità a pagamento compatibili con la sede. Ogni docente conta una volta per cella, anche in più categorie. Le sedi incerte sono indicate come da verificare. I recuperi sono opportunità alternative: la stessa ora da recuperare può apparire in più celle e non va sommata.</p>}
   </section>;
 }

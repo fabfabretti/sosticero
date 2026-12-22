@@ -200,6 +200,8 @@ test('summary omits incomplete coverage and heatmap keeps only demand and absent
   assert.deepEqual(flatten(selector).filter(n => n.type === 'button').map(n => n.props.children), ['Ore da coprire', 'Docenti assenti']);
   nodes.find(n => n.type === 'button' && n.props.children === 'Stampa report').props.onClick();
   const previewNodes = s.render();
+  assert.ok(previewNodes.some(n => n.props?.className === 'stats-report-notice'));
+  assert.ok(!previewNodes.some(n => n.type?.name === 'Values' && n.props.caption === 'Uso giornaliero delle coperture'));
   const teacher = previewNodes.find(n => n.type?.name === 'Values' && n.props.headings[0] === 'Docente');
   assert.equal(teacher.props.rows[0][0], 'Docente 1');
   const css = readFileSync('src/style.css', 'utf8');
@@ -384,10 +386,26 @@ test('trend legends toggle individual lines and stacked coverage types', () => {
   assert.equal(nodes.filter(n => n.type === 'Area').length, 2);
   assert.equal(nodes.find(n => n.type === 'Area' && n.props.name === 'A pagamento').props.dataKey(daily[0]), 3);
   assert.equal(nodes.find(n => n.type === 'Area' && n.props.name === 'A pagamento').props.fill, '#ed1c24');
-  assert.equal(find('A pagamento').props.children[0].props.style.borderColor, '#ed1c24');
+  assert.equal(find('A pagamento').props.children[0].props.style.backgroundColor, '#ed1c24');
   find('A pagamento').props.onClick(); nodes = render(CoverageTrend, { daily, types: ['PAID', 'RP'] });
   assert.equal(nodes.find(n => n.type === 'Area' && n.props.name === 'A pagamento').props.hide, true);
   assert.equal(find('RP').props['aria-pressed'], true);
+});
+
+test('daily charts distinguish future points while keeping the connecting segment', () => {
+  const react = { useState: initial => [initial, () => {}] };
+  const { Trend, CoverageTrend } = load('src/Stats.tsx', { react, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'fragment' }, './stats-report': reporting, './StatsCharts': {}, './StatsAvailability': {}, './StatsCalendar': {}, './HeatCell': {}, './Attachments': {}, recharts: new Proxy({}, { get: (_, name) => name }) });
+  const series = ['2026-10-12', '2026-10-13', '2026-10-14'].map(label => ({ label, demand: 1, teacherHours: 2, teachers: 3 }));
+  const lines = flatten(Trend({ series, today: '2026-10-13' })).filter(n => n.type === 'Line');
+  assert.equal(lines.length, 6);
+  assert.equal(lines[0].props.dataKey(series[2]), null);
+  assert.equal(lines[3].props.dataKey(series[0]), null);
+  assert.equal(lines[3].props.dataKey(series[1]), 1);
+  assert.equal(lines[3].props.strokeDasharray, '4 4');
+  const daily = series.map(point => ({ date: point.label, coverageTypes: { RP: 1 } }));
+  const area = flatten(CoverageTrend({ daily, types: ['RP'], today: '2026-10-13' }));
+  assert.equal(area.find(n => n.type === 'Area').props.fill, 'url(#coverage-future-0)');
+  assert.equal(area.find(n => n.type === 'stop').props.offset, '50%');
 });
 
 

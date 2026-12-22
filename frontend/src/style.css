@@ -500,6 +500,7 @@ thead th {
 .stats-series button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: 12px; color: var(--ink); }
 .stats-series button[aria-pressed="false"] { color: var(--mute); text-decoration: line-through; }
 .stats-series-swatch { display: inline-block; width: 20px; border-top: 3px solid; }
+.stats-coverage-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; print-color-adjust: exact; }
 .stats-scroll { overflow: auto; max-height: 480px; }
 .stats-scroll table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .stats-scroll caption { color: var(--mute); text-align: left; padding: 8px 0; font-size: 12px; }
@@ -520,6 +521,10 @@ thead th {
 .stats-print-preview { --bg: var(--paper); --pan: var(--paper); --ink: var(--paper-text); --mute: var(--paper-muted); --line: var(--paper-border); --acc: var(--paper-accent); --soft: var(--paper-soft); background: var(--paper); color: var(--paper-text); }
 .stats-print-preview .stats-actions, .stats-print-preview .stats-panel-heading .site-filter, .stats-print-preview .stats-values summary, .stats-print-preview .stats-notes summary { display: none; }
 .stats-print-preview .stats-daily-values { display: none; }
+.stats-print-preview .stats-notes, .stats-print-preview .stats-data-warning, .stats-print-preview .outcome-pending { display: none; }
+.stats-report-notice { color: var(--mute); font-size: 12px; line-height: 1.5; margin: 12px 0 16px; }
+.stats-print-preview .stats-grid { grid-template-columns: 1fr; }
+.stats-print-preview .stats-method { max-width: none; }
 .stats-print-preview .stats-scroll { max-height: none; }
 @media (max-width: 1100px) { .stats-grid { grid-template-columns: 1fr; } .stats-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; } .stats-card:nth-child(3) { border-left: 0; padding-left: 0; } }
 @media (max-width: 760px) {
@@ -904,6 +909,10 @@ a { color: var(--text); }
 
 .stats-print-preview {
   --paper-accent: #4a6a2e; --accent: #4a6a2e; --info: #2f5f93; --warn: #946000; --danger: #b3382f; --c: #0f7a57;
+  --chart-1: #d8665f; --chart-2: #c28a27; --chart-3: #399f7a; --chart-4: #628fc3;
+  --chart-5: #85a957; --chart-6: #a56bc0; --chart-7: #cc7496; --chart-8: #50aaa9;
+  --chart-9: #d79359; --chart-10: #7889c4; --chart-11: #ac9d45; --chart-12: #c77669;
+  --chart-13: #70ae86; --chart-14: #9980b9; --chart-15: #ba8f68; --chart-16: #888;
   --surface: #fff; --surface-2: #f4f3ef; --surface-3: #eae9e4; --border: #dddcd5; --border-strong: #c4c3ba;
   --text: #1c1c1a; --text-muted: #5d5c56; --text-faint: #85847d; --accent-fg: #fff; --accent-subtle: rgba(74,106,46,.10); --warn-bg: rgba(148,96,0,.13); --warn-border: rgba(148,96,0,.40);
 }
