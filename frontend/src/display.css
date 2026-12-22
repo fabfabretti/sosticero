@@ -13,6 +13,8 @@ body:has(.display-board) { overflow: hidden; }
 .display-context { text-align: right; font-size: 16px; }
 .display-header-status { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); display: grid; justify-items: center; gap: 5px; width: max-content; }
 .display-header .display-updated { color: var(--acc); font-size: 19px; font-weight: 700; text-align: center; }
+.display-search { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
+.display-search input { width: min(320px, 100%); min-width: 0; padding: 8px 10px; border: 1px solid var(--line); background: var(--pan); color: var(--ink); font: inherit; }
 .display-new { display: inline-block; margin: 0 4px; padding: 2px 5px; background: var(--acc); color: var(--on); font-size: 11px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
 .display-area { flex: 1; min-height: 0; position: relative; }
 .display-tables tbody tr { height: var(--display-row-height); }
@@ -115,7 +117,9 @@ body:has(.display-board) { overflow: hidden; }
   .display-mobile-note { display: block; margin: 0 16px; padding: 12px 14px; background: var(--pan); font-size: 14px; line-height: 1.45; }
   .display-mobile-note p { margin: 0 0 8px; }
   .display-mobile-note p:last-child { margin: 0; }
-  .display-header, .display-area, .display-bottom, .display-warning, .display-message { margin-left: 16px; margin-right: 16px; }
+  .display-header, .display-area, .display-bottom, .display-warning, .display-message, .display-search { margin-left: 16px; margin-right: 16px; }
+  .display-search { display: grid; gap: 5px; }
+  .display-search input { width: 100%; box-sizing: border-box; }
   .display-header-status, .display-measure, .display-desktop-content, .display-lower, .display-controls, .display-manual { display: none; }
   .display-area { flex: none; overflow: visible; }
   .display-mobile-list, .display-mobile-message { display: block; }
@@ -131,3 +135,38 @@ body:has(.display-board) { overflow: hidden; }
 
 .display-unconfirmed { display: inline-block; padding: 2px 5px; background: #fff0c2; color: #693d00; border: 1px solid #a96500; border-radius: 3px; font-size: 11px; font-weight: 700; line-height: 1.25; }
 .display-mobile-teacher .display-unconfirmed { display: table; margin-top: 5px; }
+
+/* The daily table stays on one manually scrollable page. */
+body:has(.display-board-table) { overflow: auto; }
+.display-board-table { position: static; height: auto; min-height: 100dvh; }
+.display-board-table .display-area { flex: none; }
+.display-table-scroll { overflow-x: auto; }
+.display-board .display-daily-table { min-width: 700px; table-layout: auto; }
+.display-board .display-daily-table :is(th, td) { text-align: left; vertical-align: middle; height: auto; }
+.display-board .display-daily-table tbody th { white-space: nowrap; }
+@media (max-width: 600px) {
+  .display-board-table .display-table-scroll { margin-bottom: 4px; }
+}
+
+.display-board-table { position: fixed; height: 100dvh; min-height: 0; }
+.display-board-table .display-area { flex: 1; min-height: 0; overflow: auto; }
+.display-board-table .display-lower { flex: none; }
+.display-board-table .display-bottom { flex: none; }
+.display-board-table .display-daily-table tbody th { text-align: center; background: var(--pan); }
+.display-availability { margin: 24px 0; }
+.display-availability h2 { font-size: 19px; margin: 0 0 10px; }
+.display-board .display-availability table { table-layout: auto; }
+.display-board .display-availability th { width: 90px; white-space: nowrap; }
+.display-availability-used { text-decoration: line-through; }
+@media (max-width: 600px) {
+  .display-board-table { position: fixed; padding: 0 0 8px; }
+  .display-board-table .display-area { overflow: auto; }
+  .display-board-table .display-mobile-note { display: none; }
+  .display-board-table .display-lower { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: 6px; }
+  .display-board-table .display-signature-reminder { padding-bottom: 6px; }
+  .display-board-table .display-signature-reminder > strong { margin-bottom: 4px; }
+  .display-board-table .display-note-body { display: none; }
+  .display-board-table .display-phone { padding: 4px; }
+  .display-board-table .display-phone strong, .display-board-table .display-phone a { display: none; }
+  .display-board-table .display-phone svg { width: 64px; height: 64px; }
+}

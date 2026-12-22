@@ -4,16 +4,16 @@ const { readFileSync } = require('node:fs');
 const { runInNewContext } = require('node:vm');
 const ts = require('typescript');
 
-function board(data, published = false, pages = [[[0]]]) {
+function board(data, published = false, pages = [[[0]]], query = '', mode = '') {
   const exports = {}, times = {}, jsx = (type, props) => ({ type, props });
   runInNewContext(ts.transpileModule(readFileSync('src/timetables.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports: times });
   let stateIndex = 0;
-  const states = [{ day: '2026-10-28', data, error: false }, 0, { columns: 1, pages, fits: true }];
+  const states = [{ day: '2026-10-28', data, error: false }, 0, { columns: 1, pages, fits: true }, query];
   runInNewContext(ts.transpileModule(readFileSync('src/Display.tsx', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText, { exports, Date, URLSearchParams, window: { location: { search: '?campus=centrale' } }, require: id => {
+  }).outputText, { exports, Date, URLSearchParams, window: { location: { search: '?campus=centrale' + mode } }, require: id => {
     if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx };
     if (id === './timetables') return times;
     if (id === 'qrcode.react') return { QRCodeSVG: props => ({ type: 'qr', props }) };
@@ -51,13 +51,29 @@ test('cells show all replaced names and a compact class summary uses operational
   const result = board({ updated: '2026-10-28T08:00:00Z', teachers: [
     { name: 'Rossi', slots: [{ period: 3, classe: '1A', room: 'A12', kind: 'RP', replaced: ['Bianchi', 'Verdi'] }] },
   ], changes: [{ classe: '2A', action: 'ENTRA', period: 2 }, { classe: '3B', action: 'ESCE', period: 5 }] });
-  assert.match(result.text, /per\s+Bianchi \/ Verdi/);
+  assert.match(result.text, /Docente assente:\s+Bianchi \/ Verdi/);
+  assert.match(result.text, /Docente in sostituzione/);
   assert.ok(result.text.includes('2A   entra dopo alle 09:40'));
   assert.ok(result.text.includes('3B   esce prima alle 11:30'));
   assert.ok(!result.text.includes('aggiornamento ogni'));
   assert.ok(!result.text.includes('docenti con supplenze'));
   assert.ok(!result.text.includes('Schermo intero'));
   assert.ok(!result.nodes.some(n => n.type === 'footer'));
+});
+
+test('search filters teacher rows by substitute, class or absent teacher', () => {
+  const data = { updated: new Date().toISOString(), changes: [], teachers: [
+    { name: 'Rossi', slots: [{ period: 1, classe: '1A', room: '', replaced: ['Bianchi'] }] },
+    { name: 'Verdi', slots: [{ period: 2, classe: '2B', room: '', replaced: ['Neri'] }] },
+  ] };
+  for (const query of [' roSSi ', '1a', 'BIANCHI']) {
+    const view = board(data, false, [[[0]]], query);
+    const list = view.nodes.find(n => n.props?.className === 'display-mobile-list');
+    assert.equal(list.props.children.length, 1);
+    assert.match(view.text, /Rossi/);
+    assert.doesNotMatch(view.text, /Verdi/);
+  }
+  assert.match(board(data, false, [[[0]]], 'missing').text, /Nessun risultato per la ricerca/);
 });
 
 test('class notes remain visible without substitutes and disappear when there are no changes', () => {
@@ -306,4 +322,37 @@ test('multi-page display places the seconds countdown in the header', () => {
 test('unconfirmed slots show a badge on both monitor and mobile', () => {
   const view = board({ updated: new Date().toISOString(), changes: [], teachers: [{ name: 'Rossi', slots: [{ period: 1, classe: '1A', room: '', replaced: [], unconfirmed: true }] }] });
   assert.equal(view.nodes.filter(n => n.props?.className === 'display-unconfirmed').length, 4);
+});
+
+
+test('table mode lists all matching assignments by hour without page controls', () => {
+  const data = { updated: new Date().toISOString(), changes: [], teachers: [
+    { name: 'Rossi', slots: [{ period: 4, classe: '4B', room: 'A2', kind: 'POT', replaced: ['Verdi'] }] },
+    { name: 'Bianchi', slots: [{ period: 1, classe: '1A', room: '', replaced: ['Neri'] }] },
+  ] };
+  for (const published of [false, true]) {
+    const view = board(data, published, [[[0]], [[1]]], '', '&mode=tabella');
+    const table = view.nodes.find(n => n.props?.className === 'display-table display-daily-table');
+    const rows = table.props.children[1].props.children;
+    assert.deepEqual(Array.from(rows, row => row.props.children[0].props.children[0]), [1, 4]);
+    assert.match(view.text, /SISTEMA IN TEST/);
+    assert.match(view.text, /Cerca nelle supplenze/);
+    assert.ok(!view.nodes.some(n => n.props?.className === 'display-footer' || n.props?.className?.startsWith('display-controls')));
+    const filtered = board(data, published, [[[0]]], 'neri', '&mode=tabella');
+    assert.match(filtered.text, /Bianchi/);
+    assert.doesNotMatch(filtered.text, /Rossi/);
+  }
+});
+
+
+test('table groups the hour and shows available teachers and used status', () => {
+  const data = { updated: new Date().toISOString(), changes: [], available: { 1: [{ name: 'Verdi', used: true }] }, teachers: [
+    { name: 'Rossi', slots: [{ period: 1, classe: '1A', room: '', replaced: [] }] },
+    { name: 'Bianchi', slots: [{ period: 1, classe: '2A', room: '', replaced: [] }] },
+  ] };
+  const view = board(data, true, [[[0]]], '', '&mode=tabella');
+  assert.equal(view.nodes.find(n => n.props?.scope === 'rowgroup').props.rowSpan, 2);
+  assert.match(view.text, /Docenti a disposizione/);
+  assert.ok(view.nodes.some(n => n.props?.className === 'display-availability-used' && n.props.children === 'Verdi'));
+  assert.match(board({ ...data, available: undefined }, true, [[[0]]], '', '&mode=tabella').text, /Disponibilità non ancora pubblicate/);
 });

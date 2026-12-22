@@ -59,7 +59,7 @@ class DisplayTest(unittest.TestCase):
         response = self.get()
         self.assertEqual(response.status_code, 200, response.text)
         data = response.json()
-        self.assertEqual(set(data), {'day', 'campus', 'updated', 'teachers', 'changes', 'incomplete'})
+        self.assertEqual(set(data), {'day', 'campus', 'updated', 'teachers', 'changes', 'incomplete', 'available'})
         self.assertEqual(data['teachers'], [dict(name='Àlba', slots=[
             dict(period=2, classe='1A', room='A12', kind='POT', replaced=['absent']), dict(period=2, classe='2A', room='Aula n.d.', kind='POT', replaced=['support'])])])
         self.assertEqual(self.get('succursale').json()['teachers'], [])
@@ -67,6 +67,17 @@ class DisplayTest(unittest.TestCase):
         self.assertNotIn('absenceNotes', response.text)
         self.assertEqual(response.headers['cache-control'], 'no-store')
         self.assertEqual(self.path.read_bytes(), before)
+
+    def test_availability_includes_manual_and_automatic_with_campus_and_usage(self):
+        self.state['dis'][DAY] = {'pot': [2], 'dis': [1]}
+        self.state['disSites'][DAY] = {'pot': 'centrale', 'dis': 'succursale'}
+        with patch('backend.display.auto_availability', return_value={'support': {2: ['class out']}}):
+            central = project(self.ds, self.state, DAY, 'centrale')['available']
+            branch = project(self.ds, self.state, DAY, 'succursale')['available']
+        self.assertIn(dict(name='Àlba', used=True), central['2'])
+        self.assertTrue(any(item['name'].startswith('support') for item in central['2']))
+        self.assertEqual(branch['1'], [dict(name='dis', used=False)])
+        self.assertNotIn(dict(name='Àlba', used=True), branch['2'])
 
     def test_unconfirmed_only_for_required_acceptance(self):
         key = 'absent|2|1A'
@@ -102,7 +113,7 @@ class DisplayTest(unittest.TestCase):
             self.assertEqual(project(self.ds, state, DAY, 'centrale')['teachers'], [])
         missing = copy.deepcopy(self.state)
         missing['asg'][DAY] = {'absent|2|1A': dict(v='missing', t='D', c='1A')}
-        self.assertEqual(project(self.ds, missing, DAY, 'centrale'), dict(teachers=[], changes=[], incomplete=True))
+        self.assertEqual(project(self.ds, missing, DAY, 'centrale'), dict(teachers=[], changes=[], incomplete=True, available={str(h): [] for h in range(1, 8)}))
         self.ds['lessons']['support|lun|2']['site'] = 'succursale'
         self.state['asg'][DAY]['support|2|2A']['v'] = 'dis'
         self.state['asg'][DAY]['missing|1|1Z'] = dict(v='pot', t='POT', c='1Z')
@@ -167,7 +178,7 @@ class DisplayTest(unittest.TestCase):
         self.assertEqual([t['name'] for t in result['teachers']], ['Àlba', 'Anna'])
         self.assertTrue(all(slot['period'] == 2 for t in result['teachers'] for slot in t['slots']))
         self.state['asg'][DAY] = {}
-        self.assertEqual(project(self.ds, self.state, DAY, 'centrale'), dict(teachers=[], changes=[], incomplete=False))
+        self.assertEqual(project(self.ds, self.state, DAY, 'centrale'), dict(teachers=[], changes=[], incomplete=False, available={str(h): [] for h in range(1, 8)}))
 
     def test_replaced_names_include_all_co_absent_teachers(self):
         self.state['abs'][DAY]['co'] = [2]
