@@ -26,7 +26,7 @@ test('expired recovery candidates show a warning', () => {
   const nodes = c.render({ open: { h: 5, c: '1A', ids: [] }, name: x => x, busy: false, onClose() {}, onAssign() {}, cands: [
     { id: 'expired', name: 'Teacher', ty: 'RP', expiredRecovery: true, why: '', total: 0, today: 0 },
   ] });
-  assert.ok(nodes.some(n => n.props?.className === 'badge' && n.props.children === '⚠︎ Scaduta'));
+  assert.ok(nodes.some(n => n.props?.className === 'type-chip candidate-warning' && n.props.children === '⚠ Scaduta'));
 });
 test('POT family membership preserves independent availability', async () => {
   const c = component('src/HourTypes.tsx');
@@ -133,7 +133,7 @@ test('prioritized articulation merges keep confirmation without an exceptional s
     { id: 'busy', name: 'Busy', ty: 'TC', tier: 9, exceptional: true, why: '' },
   ] });
   assert.equal(nodes.filter(n => n.type === 'h3' && n.props.children === 'Solo in caso di necessità').length, 1);
-  assert.equal(nodes.filter(n => n.props.className === 'exception-action').length, 2);
+  assert.equal(nodes.filter(n => n.props.className === 'exception-action').length, 0);
 });
 
 test('availability chips show the campus using the POT pattern', () => {
@@ -142,11 +142,11 @@ test('availability chips show the campus using the POT pattern', () => {
     ['D', 'centrale', 'A disposizione · centrale'],
     ['D', 'succursale', 'A disposizione · succursale'],
     ['D', null, 'A disposizione · sede ignota'],
-    ['POT', 'centrale', 'POT · centrale'],
+    ['POT', 'centrale', 'POT'],
   ];
   const nodes = c.render({ open: { h: 2, c: '1A', ids: [], sede: 'centrale' }, name: x => x, busy: false, onClose() {}, onAssign() {},
     cands: candidates.map(([ty, loc], i) => ({ id: String(i), name: 'Teacher', ty, loc, typeLabel: ty === 'D' ? 'A disposizione' : 'POT', why: '', total: 0, today: 0 })) });
-  const chips = nodes.filter(n => n.props.className?.startsWith('type-chip '));
+  const chips = nodes.filter(n => n.props.className?.startsWith('type-chip ') && !n.props.className.includes('candidate-warning'));
   assert.deepEqual(chips.map(n => n.props.children.join('')), candidates.map(c => c[2]));
   assert.ok(nodes.some(n => n.props.className === 'type-chip-wrapper cross-site'));
 });
@@ -161,6 +161,36 @@ test('class and CDC stars are independent', () => {
   const badges = nodes.filter(n => n.props.className === 'badge');
   assert.deepEqual(badges.map(n => n.props.children[1]), ['Insegna nella classe', 'Insegna la stessa CDC', 'Insegna nella classe', 'Insegna la stessa CDC']);
   assert.ok(badges.every(n => n.props.children[0].props['aria-hidden'] === 'true'));
+});
+
+test('a previous refusal is marked but remains selectable', () => {
+  const c = component('src/CandidateDrawer.tsx'); const assigned = [];
+  const nodes = c.render({open: {h: 2, c: '1A', ids: [], sede: 'centrale'}, refusedIds: ['t'], name: x => x, busy: false, onClose() {}, onAssign: id => assigned.push(id), cands: [
+    {id: 't', name: 'Teacher', ty: 'D', why: '', total: 0, today: 0},
+    {id: 'other', name: 'Other', ty: 'D', why: '', total: 0, today: 0},
+  ]});
+  assert.equal(nodes.filter(n => n.props.className === 'candidate-name blocked').length, 1);
+  assert.ok(nodes.some(n => n.props.className === 'candidate-reason' && n.props.children.includes('Già rifiutato')));
+  const button = nodes.find(n => n.type === 'button' && n.props.className?.includes('c1'));
+  assert.equal(button.props.disabled, false);
+  button.props.onClick(); assert.deepEqual(assigned, ['t']);
+});
+
+test('paid workload stars exclude blocked candidates and warnings stay distinct', () => {
+  const c = component('src/CandidateDrawer.tsx');
+  const nodes = c.render({open: {h: 2, c: '1A', ids: [], sede: 'centrale'}, name: x => x, busy: false, onClose() {}, onAssign() {}, cands: [
+    {id:'a', name:'A', ty:'PAID', why:'Assente', paidCount:0, total:5, today:1, displayKind:'A pagamento', warnings:['Occupato: POT/CSS']},
+    {id:'b', name:'B', ty:'PAID', why:'', paidCount:2, total:5, today:1, exceptional:true, displayKind:'A pagamento', warnings:['Occupato: POT/CSS']},
+    {id:'c', name:'C', ty:'PAID', why:'', paidCount:2, total:3, today:0},
+    {id:'d', name:'D', ty:'TC', loc:'succursale', why:'', total:0, today:0, displayKind:'Compresenza ITP'},
+  ]});
+  assert.equal(nodes.filter(n => n.props['aria-label'] === 'Tra i meno utilizzati a pagamento').length, 2);
+  assert.ok(nodes.some(n => n.props.className === 'candidate-reason' && n.props.children.includes('Assente')));
+  assert.ok(nodes.some(n => n.props.className === 'type-chip candidate-warning' && n.props.children.includes('Altra sede')));
+  const today = nodes.filter(n => n.props.className === 'type-chip candidate-warning today-warning');
+  assert.equal(today.length, 2);
+  assert.ok(today.every(n => n.props.children.join('').includes('1 h di supplenza oggi')));
+  assert.ok(!nodes.some(n => n.props.className === 'exception-action'));
 });
 
 test('adjacent favourable and other RP entries get separate headings', () => {

@@ -42,6 +42,7 @@ export function CandidateDrawer({
   onClose,
   onAssign,
   readOnlyReason,
+  refusedIds = [],
   returnFocus,
 }: {
   open: Row | { h: number; sede: string | null; c?: never; ids?: never };
@@ -53,6 +54,7 @@ export function CandidateDrawer({
   pending?: boolean;
   error?: string;
   readOnlyReason?: string;
+  refusedIds?: string[];
   returnFocus?: HTMLElement | null;
   name: (id: string) => string;
   onClose: () => void;
@@ -62,6 +64,8 @@ export function CandidateDrawer({
   const close = useRef<HTMLButtonElement>(null);
   const consultation = !open.ids;
   const reason = consultation ? "Solo consultazione" : readOnlyReason;
+  const paidOptions = cands.filter(c => c.ty === "PAID" && !c.why && c.enable !== false && c.paidCount !== undefined);
+  const minPaid = paidOptions.length ? Math.min(...paidOptions.map(c => c.paidCount!)) : undefined;
   useEffect(() => {
     const trigger = returnFocus || document.activeElement as HTMLElement | null;
     close.current?.focus();
@@ -118,6 +122,7 @@ export function CandidateDrawer({
           {!consultation && <button className="ui-button manual-assignment-trigger" disabled={!!reason || busy || pending || !!error} onClick={() => setManual(true)}>Assegna manualmente…</button>}
           {cands.filter(c => c.ty !== "MANUAL").map((c, index) => {
             const cross = !!(c.loc && open.sede && c.loc !== open.sede);
+            const refused = refusedIds.includes(c.id);
             return (
               <div key={`${c.campus || 'unknown'}-${c.id}-${c.ty}`}>
               {consultation && (index === 0 || cands[index - 1]?.campus !== c.campus) && <h3 className="fallback-title">{c.campus || "Sede non indicata"}</h3>}
@@ -138,12 +143,12 @@ export function CandidateDrawer({
                 onClick={() => { if (reason) return; if (!c.exceptional || window.confirm(`Usare comunque ${c.name} alla ${open.h}ª ora? Tipo occupato: ${c.typeLabel || c.ty}.`)) onAssign(c.id, !!c.exceptional, c.ty); }}
               >
                 <span className="m">
-                  <b>{c.name}</b>
+                  <span className="candidate-name-line"><b className={"candidate-name" + (c.why || refused ? " blocked" : "")}>{c.name}</b>{c.why && <span className="candidate-reason"> · {c.why}</span>}{refused && <span className="candidate-reason"> · Già rifiutato</span>}</span>
                   <span
                     className={"type-chip-wrapper" + (cross ? " cross-site" : "")}
                   >
                     <span className={"type-chip " + (c.color ? "palette-" + c.color : "type-" + category(c))}>
-                      {c.typeLabel || (c.ty === "DIS"
+                      {c.displayKind || c.typeLabel || (c.ty === "DIS"
                         ? "DI.S"
                         : c.ty === "C"
                           ? "Compresenza"
@@ -156,18 +161,17 @@ export function CandidateDrawer({
                               : c.ty === "SPECIAL"
                                 ? "Entrata / uscita"
                                 : c.ty)}
-                      {(c.familyHour || c.ty === "POT" || c.ty === "D") ? " · " + (c.loc || "sede ignota") : ""}
+                      {c.ty === "D" ? " · " + (c.loc || "sede ignota") : ""}
                     </span>
+                    {c.warnings?.map(w => <span className="type-chip candidate-warning" key={w}>⚠ {w}</span>)}
+                    {cross && <span className="type-chip candidate-warning">⚠ Altra sede</span>}
+                    {c.expiredRecovery && <span className="type-chip candidate-warning">⚠ Scaduta</span>}
+                    {c.ty === "PAID" && c.uncertain && <span className="type-chip candidate-warning">⚠ Sede da verificare</span>}
                   </span>
-                  {c.exceptional && <b className="exception-action">Usa comunque…</b>}
-                  {c.expiredRecovery && <b className="badge">⚠︎ Scaduta</b>}
-                  <span className="tag">
-                    {c.tag}
-                    {cross ? " · altra sede" : ""}
-                  </span>
+                  {(c.ty === "RP" || c.ty === "SPECIAL" || c.ty === "DIR" || c.ty === "UNCOVERED") && !c.why && c.tag && <span className="tag">{c.tag}</span>}
                   {c.clsWeek && (
                     <span className="prof">
-                      <span className="cdc">
+                      <span className={"cdc" + (c.sameCdc ? " matching" : "")}>
                         {roleLabel(c.role)}
                         {c.cdcName
                           ? (c.role ? " · " : "") +
@@ -185,18 +189,18 @@ export function CandidateDrawer({
                           </span>
                         ))}
                       </span>
-                      {c.inClass && <b className="badge"><span aria-hidden="true">★ </span>Insegna nella classe</b>}
-                      {c.sameCdc && <b className="badge"><span aria-hidden="true">★ </span>Insegna la stessa CDC</b>}
                     </span>
                   )}
                   {c.ty === "SPECIAL" && c.info && (
                     <em className="info">{c.info}</em>
                   )}
+                  {c.inClass && <b className="badge"><span aria-hidden="true">★ </span>Insegna nella classe</b>}
+                  {c.sameCdc && <b className="badge"><span aria-hidden="true">★ </span>Insegna la stessa CDC</b>}
                 </span>
                 {!["UNCOVERED", "ENTRA", "ESCE", "DIR"].includes(c.id) && <span className="ct">
-                  <b>{c.ty === "PAID" ? c.paidCount : c.total}</b> h {c.ty === "PAID" ? "a pagamento" : "assegnate"}
-                  <br />
-                  <b>{c.today}</b> h oggi
+                  {c.ty === "PAID" && <><b>{c.paidCount}</b> h a pagamento {minPaid !== undefined && !c.why && c.enable !== false && c.paidCount === minPaid && <span className="badge" aria-label="Tra i meno utilizzati a pagamento">★</span>}<br /></>}
+                  <span className="candidate-total">{c.total} h totali</span>
+                  {c.today > 0 && <span className="type-chip candidate-warning today-warning">⚠ {c.today} h di supplenza oggi</span>}
                 </span>}
               </button>
               </div>

@@ -17,6 +17,18 @@ function load(file, imports, globals = {}) {
 }
 const row = { h: 3, c: '1A', aula: '12', sede: 'centrale' };
 
+test('occupied request mentions a known activity and copying leaves statuses alone', async () => {
+  let feedback = '', changes = 0; const copied = [];
+  const mod = load('src/PaidActions.tsx', { react: { useState: () => [feedback, value => { feedback = value; }] }, 'react/jsx-runtime': { jsx, jsxs: jsx } }, { navigator: { clipboard: { writeText: async value => copied.push(value) } } });
+  const props = { day: '2026-12-23', row, recipientName: 'Luca Bianchi', signature: 'Maria Rossi', assignment: { v: 't', t: 'POT', exceptional: true }, occupied: true, activity: 'POT', busy: false, canAssign: true, onNotify: () => changes++, onAccept: () => changes++ };
+  const buttons = flatten(mod.PaidActions(props)).filter(n => n.type === 'button');
+  assert.equal(buttons.length, 3);
+  buttons[2].props.onClick(); await new Promise(resolve => setImmediate(resolve));
+  assert.match(copied[0], /impegnato\/a in POT/); assert.equal(changes, 0); assert.equal(feedback, 'Copiato');
+  assert.doesNotMatch(mod.paidMessage(props.day, { ...row, aula: null, sede: null }, props.recipientName, props.signature, true), /impegnato/);
+  assert.match(mod.paidMessage(props.day, { ...row, aula: null, sede: null }, props.recipientName, props.signature, true), /aula da verificare, sede da verificare/);
+});
+
 test('paid request and Comunicato are independent, permission guarded and give clipboard feedback', async () => {
   let feedback = '', notified = 0; const copied = [];
   const mod = load('src/PaidActions.tsx', { react: { useState: () => [feedback, value => { feedback = value; }] }, 'react/jsx-runtime': { jsx, jsxs: jsx } }, { navigator: { clipboard: { writeText: async value => copied.push(value) } } });

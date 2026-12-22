@@ -163,6 +163,7 @@ function app(localStorage = { getItem: () => null, setItem() {} }, confirm = () 
       if (id === './PaidHours') return { PaidHours: 'paid-hours' };
       if (id === './PaidActions') return { PaidActions: 'paid-actions' };
       if (id === './RecoveryActions') return { RecoveryActions: 'recovery-actions' };
+      if (id === './RecoverySettings') return { RecoverySettings: 'recovery-settings' };
       if (id === './permessiPdf') return { generatePermessiPdf: () => ({ save() {} }) };
       if (id === './timetables') return timetables;
       if (id === 'react-router') return router;
@@ -701,7 +702,7 @@ test('permit date headers toggle sorting, with missing request dates always last
     permitRequests: { '2026-10-10': { t: '2026-10-09' }, '2026-10-12': { t: '2026-10-08' } },
   });
   await settle();
-  const dates = () => a.render().filter(n => n.type === 'td' && /^1[012]\/10\/2026$/.test(n.props.children)).map(n => n.props.children);
+  const dates = () => a.render().filter(n => n.type === 'div' && /^1[012]\/10\/2026$/.test(n.props.children)).map(n => n.props.children);
   const sortBy = field => a.render().find(n => n.type === 'button' && n.props.children?.[0] === field).props.onClick();
   assert.deepEqual(dates(), ['12/10/2026', '11/10/2026', '10/10/2026']);
   sortBy('Data permesso');
@@ -1011,9 +1012,9 @@ test('Settings delegates timetable imports to the reviewed version import flow',
 test('Administration configuration groups use independent native disclosures', () => {
   const a = app(); a.go('/amministrazione/configurazione');
   const nodes = a.render();
-  assert.deepEqual(nodes.filter(node => node.props?.className === 'settings-group-title').map(node => node.props.children), ['Orari e ricevimenti', 'Regole supplenze', 'Collegamenti', 'Pubblicazione', 'Dati e backup']);
+  assert.deepEqual(nodes.filter(node => node.props?.className === 'settings-group-title').map(node => node.props.children), ['Orari e ricevimenti', 'Regole supplenze', 'Tipi di ora', 'Collegamenti', 'Pubblicazione', 'Dati e backup']);
   const groups = nodes.filter(node => node.props?.className?.split(' ').includes('settings-group'));
-  assert.equal(groups.length, 5);
+  assert.equal(groups.length, 6);
   assert.ok(groups.every(node => node.type === 'details' && !node.props.open && !node.props.name));
   assert.equal(a.requests.filter(request => request.options?.method === 'POST').length, 0);
   const importer = nodes.find(node => node.type === 'timetable-import');
@@ -1476,10 +1477,10 @@ test('permit pagination follows global ordering and filtering', async () => {
   assert.equal(rows().length, 25);
   assert.ok(content(rows()[0]).includes('01/01/2026'));
   next(); next();
-  a.render().find(n => n.props?.['aria-label'] === 'Filtra per inserito da').props.onChange({target:{value:'missing'}});
+  a.render().find(n => n.props?.['aria-label'] === 'Inserito da permessi con data').props.onChange({target:{value:'missing'}});
   assert.equal(rows().length, 0);
   assert.ok(content(a.render()).includes('Pagina 1 di 1 · 0 permessi'));
-  a.render().find(n => n.props?.['aria-label'] === 'Filtra per inserito da').props.onChange({target:{value:''}});
+  a.render().find(n => n.props?.['aria-label'] === 'Inserito da permessi con data').props.onChange({target:{value:''}});
   assert.equal(rows().length, 25);
 });
 
@@ -1555,6 +1556,15 @@ test('all copied teacher messages receive recipient name and signed-in user name
     const action=a.render().find(n=>n.type===component);
     assert.ok(action,category);assert.equal(action.props.recipientName,'Luca Bianchi');assert.equal(action.props.signature,'Test');
   }
+});
+
+test('saved occupied assignments expose confirmation controls', async () => {
+  const a = await loaded({state:{...data.state,asg:{[todayYmd]:{[row.k]:{v:'t',t:'POT',c:'1A',exceptional:true}}}}});
+  const control = a.render().find(n => n.type === 'paid-actions');
+  assert.ok(control); assert.equal(control.props.occupied, true);
+  control.props.onAccept();
+  const body = JSON.parse(a.requests.shift().options.body);
+  assert.equal(body.accepted, true);
 });
 
 test('refusal sends preconditions and leaves history visible after release and replacement', async () => {

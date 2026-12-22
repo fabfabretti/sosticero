@@ -223,22 +223,31 @@
   font-size: 13px;
   color: var(--mute);
   white-space: nowrap;
+  max-width: 48%;
 }
 .c1 .ct b {
   color: var(--ink);
   font-weight: 600;
 }
+.c1 .candidate-total { display: block; color: var(--mute); }
 .c1.sel {
   background: var(--soft);
 }
 .c1:disabled {
   cursor: default;
 }
-.c1:disabled .m b {
+.c1 .candidate-name.blocked {
   text-decoration: line-through;
   color: var(--mute);
   font-weight: 500;
 }
+.c1 .m .candidate-name { display: inline; }
+.candidate-name-line { display: block; }
+.c1 .type-chip-wrapper { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 4px; }
+.candidate-reason { color: var(--mute); }
+.c1 .candidate-warning { background: var(--warn-bg); color: var(--warn); }
+.c1 .today-warning { white-space: normal; text-align: left; }
+.c1 .cdc.matching { color: var(--ink); font-weight: 600; }
 .c1:disabled .ct {
   opacity: 0.55;
 }

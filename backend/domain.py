@@ -388,16 +388,25 @@ def eligibility(ds, state, day, row, teacher, policies=None, saved=False):
         label = ' / '.join(activity_label(code, policies or ds.get('_hourTypes')) for code in family or codes)
         if family and other:
             label += ' · ⚠ Attività: ' + ' / '.join(other)
-    if disabled:
-        label += ' · Ora disabilitata'
     if ty == 'C' and not same_class_activity and teacher['role'] not in ('sostegno', 'ITP'):
         label = LABELS['C']
+    display_kind = label
+    warnings = []
+    if mixed_activity:
+        display_kind = ('Compresenza ' if same_class_activity else '') + ' / '.join(activity_label(code, policies or ds.get('_hourTypes')) for code in family)
+        warnings.append('Occupato: ' + ' / '.join(c for c in codes if c not in family))
+    elif exceptional and not disabled:
+        warnings.append('Occupato')
+    if disabled:
+        warnings.append('Ora disabilitata')
+        label += ' · Ora disabilitata'
     if reception:
         exceptional = True
         label += ' · Ricevimento'
+        warnings.append('A ricevimento')
         loc = loc or reception['site']
     return dict(id=i, name=teacher['name'], ty=ty, loc=loc, why=why, tag=why or ('Occupato · ' if exceptional else '') + label,
-                typeLabel=label, color=policy[0]['color'] if policy else None, exceptional=exceptional,
+                typeLabel=label, displayKind=display_kind, warnings=warnings, color=policy[0]['color'] if policy else None, exceptional=exceptional,
                 mergePriority=bool(ty == 'CG' and not disabled and not reception), sameClassActivity=same_class_activity, familyHour=ty.startswith('activity:'))
 
 
@@ -471,6 +480,8 @@ def rp_candidate(ds, state, day, row, teacher, permits):
 
 
 def consultation(ds, state, day, hour, campus, policies):
+    from . import paid
+    paid_counts = paid.accepted_totals(state)
     permits = recovery.ledger(state)
     daily_load = Counter(a['v'] for a in state['asg'].get(day, {}).values())
     total_load = Counter(a['v'] for assignments in state['asg'].values() for a in assignments.values())
@@ -481,9 +492,8 @@ def consultation(ds, state, day, hour, campus, policies):
     for site in SITES if campus == 'all' else (campus,):
         row = dict(h=hour, sede=site, ids=[], c='', aula=None, k='')
         for i, teacher in ds['teachers'].items():
-            from . import paid
             options = [eligibility(ds, state, day, row, teacher, policies) or rp_candidate(ds, state, day, row, teacher, permits),
-                       paid.candidate(ds, state, day, row, teacher)]
+                       paid.candidate(ds, state, day, row, teacher, paid_counts)]
             for c in options:
                 if not c or c['why'] or (c.get('exceptional') and c['ty'] != 'PAID'):
                     continue
@@ -519,10 +529,11 @@ def candidates(ds, state, day, row, policies=None, selected=None, saved=False):
         result.append(dict(c, role=t['role'], cdc=cdc, cdcName=CDC_NAMES.get(cdc, cdc),
                            clsWeek=cls, inClass=row.get('parent', row['c']) in cls, sameCdc=bool(cdc and cdc == target_cdc)))
     from . import paid
+    paid_counts = paid.accepted_totals(state)
     for t in ds['teachers'].values():
         if selected is not None and t['id'] != selected:
             continue
-        c = paid.candidate(ds, state, day, row, t)
+        c = paid.candidate(ds, state, day, row, t, paid_counts)
         if c:
             cdc = t.get('classe_concorso', '')
             cls = sorted(weekly.get(t['id'], set()))

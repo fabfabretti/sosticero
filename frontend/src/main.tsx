@@ -1273,6 +1273,7 @@ function Supplenze() {
                             onCommunicate={() => void mutate("assignments", { day, key: r.k, communicated: !assigned[r.k].communicated })}
                             onAccept={() => void mutate("assignments", { day, key: r.k, accepted: !assigned[r.k].accepted })} />}
                           {assigned[r.k]?.t === "PAID" && <PaidActions key={`${day}|${r.k}|${assigned[r.k].v}`} day={day} row={r} recipientName={name(assigned[r.k].v)} signature={account?.name || ""} assignment={assigned[r.k]} busy={busy} canAssign={canAssign(r.sede)} onRefuse={() => void mutate("assignments", { day, key: r.k, refused: true })} onAccept={() => void mutate("assignments", { day, key: r.k, accepted: !assigned[r.k].accepted })} onNotify={() => void mutate("assignments", { day, key: r.k, notified: !(assigned[r.k].notified || assigned[r.k].communicated) })} />}
+                          {assigned[r.k]?.exceptional && !["PAID", "RP", "MANUAL"].includes(assigned[r.k].t) && <PaidActions key={`${day}|${r.k}|${assigned[r.k].v}`} occupied day={day} row={r} recipientName={name(assigned[r.k].v)} signature={account?.name || ""} assignment={assigned[r.k]} busy={busy} canAssign={canAssign(r.sede)} activity={data?.dataset.lessons?.[`${assigned[r.k].v}|${["dom", "lun", "mar", "mer", "gio", "ven", "sab"][new Date(day + "T12:00").getDay()]}|${r.h}`]?.activities?.join(", ")} onRefuse={() => {}} onAccept={() => void mutate("assignments", { day, key: r.k, accepted: !assigned[r.k].accepted })} onNotify={() => void mutate("assignments", { day, key: r.k, communicated: !assigned[r.k].communicated })} />}
                           {entryExitBoundary(r.k, assigned) && <span className="opt communicated">
                             <button type="button" className={assigned[r.k].communicated ? "on" : ""}
                               aria-pressed={assigned[r.k].communicated === true} disabled={busy || !canAssign(r.sede)}
@@ -1421,6 +1422,7 @@ function Supplenze() {
         <CandidateDrawer
           open={open}
           cands={cands.map(c => ({ ...c, name: entryExitLabel(c.id, open.h) || c.name }))}
+          refusedIds={(data?.state.substitutionRefusals?.[day]?.[open.k] || []).map(r => r.teacher)}
           current={assigned[open.k]?.v}
           currentCategory={assigned[open.k]?.manualPaid ? "MANUAL_PAID" : assigned[open.k]?.t}
           currentNote={assigned[open.k]?.note}

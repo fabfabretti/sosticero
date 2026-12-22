@@ -136,6 +136,16 @@ class AuthenticationTest(unittest.TestCase):
         self.assertEqual(self.post(self.succ,'assignments',dict(day=DAY,key=body['key'],communicated=True,expected={ref:current})).status_code,403)
         self.assertEqual(self.post(self.succ,'assignments',dict(day=DAY,key=body['key'],accepted=True,expected={ref:current})).status_code,403)
 
+    def test_occupied_confirmation_requires_row_campus(self):
+        self.entry(self.central, 'absent').raise_for_status()
+        ref = f'asg|{DAY}|absent|2|1A'
+        token = self.central.get('/api/day/' + DAY).json()['concurrency']['records'][ref]
+        body = dict(day=DAY, key='absent|2|1A', value='co', exceptional=True, expected={ref: token})
+        self.post(self.central, 'assignments', body).raise_for_status()
+        token = self.central.get('/api/day/' + DAY).json()['concurrency']['records'][ref]
+        for field in ('accepted', 'communicated'):
+            self.assertEqual(self.post(self.succ, 'assignments', dict(day=DAY, key=body['key'], expected={ref: token}, **{field: True})).status_code, 403)
+
     def test_succursale_assignment_and_cross_campus_move(self):
         self.entry(self.central,'absent').raise_for_status()
         self.entry(self.succ,'support').raise_for_status()

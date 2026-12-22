@@ -41,6 +41,31 @@ class HourTypesTest(unittest.TestCase):
     def assign(self, who, exceptional=False):
         return self.client.post('/api/assignments', json=dict(day=DAY, key=self.key, value=who, exceptional=exceptional))
 
+    def test_occupied_confirmation_status_lifecycle(self):
+        self.set_type('code:PE', available=False, visible=True, school=True).raise_for_status()
+        self.assign('PE', exceptional=True).raise_for_status()
+        body = dict(day=DAY, key=self.key)
+        view = self.client.get('/api/day/' + DAY).json()
+        self.assertFalse(view['confirmationStates'][self.key])
+        ref = f'asg|{DAY}|{self.key}'
+        stale = {ref: view['concurrency']['records'][ref]}
+        self.client.post('/api/assignments', json={**body, 'communicated': True}).raise_for_status()
+        self.assertEqual(self.client.post('/api/assignments', json={**body, 'accepted': True, 'expected': stale}).status_code, 409)
+        self.client.post('/api/assignments', json={**body, 'accepted': True}).raise_for_status()
+        before = self.client.get('/api/export').json()['asg'][DAY][self.key]
+        response = self.assign('PE', exceptional=True)
+        self.assertEqual(response.status_code, 200, (response.text, before))
+        saved = self.client.get('/api/export').json()['asg'][DAY][self.key]
+        self.assertTrue(saved['exceptional'] and saved['communicated'] and saved['accepted'])
+        archive = self.client.get('/api/export').json()
+        self.client.post('/api/import', json=archive).raise_for_status()
+        self.assertTrue(self.client.get('/api/export').json()['asg'][DAY][self.key]['accepted'])
+        self.client.post('/api/assignments', json={**body, 'value': None}).raise_for_status()
+        self.assign('PE', exceptional=True).raise_for_status()
+        saved = self.client.get('/api/export').json()['asg'][DAY][self.key]
+        self.assertNotIn('accepted', saved)
+        self.assertNotIn('communicated', saved)
+
     def test_explicit_pot_family_policy(self):
         inventory = self.client.get('/api/hour-types').json()
         rules = inventory['types']
@@ -104,6 +129,8 @@ class HourTypesTest(unittest.TestCase):
         self.assertEqual(candidate['ty'], 'activity:CPO')
         self.assertIn('POT/CPO', candidate['typeLabel'])
         self.assertIn('⚠ Attività: UTC', candidate['typeLabel'])
+        self.assertIn('Occupato: UTC', candidate['warnings'])
+        self.assertNotIn('⚠', candidate['displayKind'])
         self.assertTrue(candidate['exceptional'])
         with self.assertRaises(ValueError):
             validate_assignment(ds, state, DAY, row['k'], 'CPO', rules)

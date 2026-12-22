@@ -86,17 +86,22 @@ def slot(ds, state, day, hour, teacher, key='', declared=True, exceptional=False
     return dict(sites=sites, uncertain=uncertain, why='' if sites else 'Cambio sede senza intervallo', exceptional=occupied, reception=reception, activity=', '.join(activity_label(code, ds.get('_hourTypes')) for code in codes))
 
 
-def candidate(ds, state, day, row, teacher):
+def candidate(ds, state, day, row, teacher, accepted_counts=None):
     i = teacher['id']
     if (teacher.get('retired') or teacher.get('unavailable')) or i in row['ids'] or row['h'] not in hours(state, date.fromisoformat(day).weekday(), i):
         return None
     info = slot(ds, state, day, row['h'], i, row['k'], exceptional=True)
     why = info['why'] or ('Cambio sede senza intervallo' if row['sede'] and row['sede'] not in info['sites'] else '')
-    count = totals(state)[i]
+    count = (accepted_counts if accepted_counts is not None else accepted_totals(state))[i]
     return dict(id=i, name=teacher['name'], ty='PAID', loc=info['sites'][0] if len(info['sites']) == 1 else None,
                 why=why, tag=why or ('Occupato · Impegnato nell’orario' if info.get('exceptional') else 'Sede da verificare' if info['uncertain'] else ' / '.join(info['sites'])),
                 typeLabel='A pagamento' + (' · ⚠ Attività' + (': ' + info['activity'] if info.get('activity') else '') if info.get('exceptional') else '') + (' · ⚠ A ricevimento' if info.get('reception') else ''),
-                exceptional=info.get('exceptional', False), paidCount=count, sites=info['sites'], uncertain=info['uncertain'])
+                exceptional=info.get('exceptional', False), paidCount=count, sites=info['sites'], uncertain=info['uncertain'],
+                displayKind='A pagamento', warnings=([('Occupato: ' + info['activity']) if info.get('activity') else 'Occupato'] if info.get('exceptional') else []) + (['A ricevimento'] if info.get('reception') else []))
+
+
+def accepted_totals(state):
+    return Counter(a['v'] for entries in state['asg'].values() for a in entries.values() if a['t'] == 'PAID' and a.get('accepted') is True)
 
 
 def totals(state):

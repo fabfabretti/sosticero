@@ -1,5 +1,5 @@
 """Permit identities and recovery accounting, independent of the timetable."""
-from .confirmation import ACCEPTANCE_TYPES
+from .confirmation import eligible as confirmation_eligible
 from calendar import monthrange
 from datetime import date, datetime
 from uuid import uuid4
@@ -108,7 +108,7 @@ def validate(state):
             raise ValueError()
         for day, assignments in state['asg'].items():
             for a in assignments.values():
-                if 'accepted' in a and (type(a['accepted']) is not bool or a.get('t') not in ACCEPTANCE_TYPES):
+                if 'accepted' in a and (type(a['accepted']) is not bool or not confirmation_eligible(a)):
                     raise ValueError()
                 if a.get('t') != 'RP':
                     if 'permitId' in a:

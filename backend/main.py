@@ -1447,14 +1447,14 @@ def create_app(path=None, seed=None):
                 return {'ok': True, 'concurrency': concurrency.snapshot(state, ds, e.day.isoformat())}
             if 'accepted' in e.model_fields_set:
                 old = assignments.get(e.key)
-                if e.category is not None or e.accepted is None or e.value is not None or e.replace_key or e.communicated is not None or e.exceptional or not old or old.get('t') not in confirmation.ACCEPTANCE_TYPES:
+                if e.category is not None or e.accepted is None or e.value is not None or e.replace_key or e.communicated is not None or e.exceptional or not old or not confirmation.eligible(old):
                     raise ValueError('Accettata disponibile solo per recuperi permesso e ore a pagamento già registrati, senza altre modifiche.')
                 old['accepted'] = e.accepted
                 save_state(db, ds, state, [e.day.isoformat()], history=history, notice_days=[e.day.isoformat()])
                 return {'ok': True, 'concurrency': concurrency.snapshot(state, ds, e.day.isoformat())}
             if e.communicated is not None:
                 old = assignments.get(e.key)
-                if e.category is not None or e.value is not None or e.replace_key or e.exceptional or not old or (old['v'] not in ('ENTRA', 'ESCE') and old.get('t') not in confirmation.ACCEPTANCE_TYPES):
+                if e.category is not None or e.value is not None or e.replace_key or e.exceptional or not old or (old['v'] not in ('ENTRA', 'ESCE') and not confirmation.eligible(old)):
                     raise ValueError('Comunicato disponibile solo per entrate, uscite, recuperi permesso e ore a pagamento già registrati.')
                 old['communicated'] = e.communicated
                 if old.get('t') == 'PAID':
@@ -1469,10 +1469,14 @@ def create_app(path=None, seed=None):
                 assignments.pop(e.key, None)
             else:
                 old = assignments.get(e.key)
-                unchanged = old and old['v'] == e.value and old.get('t') in ('RP', 'PAID') and (e.category is None or e.category == old['t'] and not old.get('manualPaid') or e.category == 'MANUAL_PAID' and old.get('manualPaid') is True)
+                unchanged = old and old['v'] == e.value and (old.get('t') in ('RP', 'PAID') or old.get('exceptional') is True and old.get('t') != 'MANUAL') and (e.category is None or e.category == old['t'] and not old.get('manualPaid') or e.category == 'MANUAL_PAID' and old.get('manualPaid') is True)
                 if not unchanged:
                     assignments.pop(e.key, None)
-                assignments[e.key] = validate_assignment(ds, state, e.day.isoformat(), e.key, e.value, policies(db, ds), e.exceptional, saved=bool(unchanged), category=e.category)
+                if unchanged and old.get('exceptional') and old.get('t') not in ('RP', 'PAID'):
+                    validate_assignment(ds, state, e.day.isoformat(), e.key, e.value, policies(db, ds), exceptional=True, saved=True, category=e.category)
+                    assignments[e.key] = dict(old)
+                else:
+                    assignments[e.key] = validate_assignment(ds, state, e.day.isoformat(), e.key, e.value, policies(db, ds), e.exceptional, saved=bool(unchanged), category=e.category)
                 if old and old['v'] == e.value and old.get('t') == assignments[e.key]['t'] and 'campusNotice' in old:
                     assignments[e.key]['campusNotice'] = old['campusNotice']
                 if assignments[e.key]['t'] == 'MANUAL' or assignments[e.key].get('manualPaid'):
@@ -1612,7 +1616,7 @@ def create_app(path=None, seed=None):
                         elif group == 'disSites':
                             if i not in ds['teachers'] or value not in (*SITES, None, ''):
                                 raise ValueError('Sede non valida.')
-                        elif not isinstance(value, dict) or ('exceptional' in value and type(value['exceptional']) is not bool) or ('communicated' in value and (type(value['communicated']) is not bool or (value.get('v') not in ('ENTRA', 'ESCE') and value.get('t') not in ('RP', 'PAID')))) or value.get('v') not in (*ds['teachers'], 'DIR', 'ENTRA', 'ESCE', 'UNCOVERED') or not isinstance(value.get('t'), str) or len(i.split('|')) != 3 or i.split('|')[0] not in ds['teachers'] or not i.split('|')[1].isdigit() or int(i.split('|')[1]) not in HOURS or value.get('c') != i.split('|')[2]:
+                        elif not isinstance(value, dict) or ('exceptional' in value and type(value['exceptional']) is not bool) or ('communicated' in value and (type(value['communicated']) is not bool or (value.get('v') not in ('ENTRA', 'ESCE') and not confirmation.eligible(value)))) or value.get('v') not in (*ds['teachers'], 'DIR', 'ENTRA', 'ESCE', 'UNCOVERED') or not isinstance(value.get('t'), str) or len(i.split('|')) != 3 or i.split('|')[0] not in ds['teachers'] or not i.split('|')[1].isdigit() or int(i.split('|')[1]) not in HOURS or value.get('c') != i.split('|')[2]:
                             raise ValueError('Assegnazione non valida.')
             if data['schema'] == 1:
                 if data.get('permitIds') or any(a.get('t') == 'RP' or 'permitId' in a for entries in state['asg'].values() for a in entries.values()):

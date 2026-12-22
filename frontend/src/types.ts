@@ -28,6 +28,9 @@ export type Candidate = {
   paidCount?: number;
   exceptional?: boolean;
   typeLabel?: string;
+  displayKind?: string;
+  warnings?: string[];
+  uncertain?: boolean;
   familyHour?: boolean;
   color?: string;
   id: string;
@@ -47,7 +50,7 @@ export type Candidate = {
   info?: string;
 };
 export type PermitRecovery = { id: string; deadline: string; recovered: number; remaining: number; expired: boolean; manualRecoveries?: string[]; recoveries: { date: string; h: number; key: string }[] };
-export type Assignment = { note?: string; manualPaid?: boolean; v: string; t: string; c: string; notified?: boolean; assignedBy?: string; permitId?: string; communicated?: boolean; accepted?: boolean };
+export type Assignment = { note?: string; manualPaid?: boolean; exceptional?: boolean; v: string; t: string; c: string; notified?: boolean; assignedBy?: string; permitId?: string; communicated?: boolean; accepted?: boolean };
 export type CampusNotice = { day: string; teacher: string; origin: string; destination: string; rows: Row[]; fingerprint: string; communicated: boolean; accepted: boolean };
 export type Data = {
   typeLabels?: Record<string, string>;
@@ -61,7 +64,7 @@ export type Data = {
   references?: { group: string; id: string; message: string }[];
   dataset: {
     teachers: Record<string, Teacher>;
-    lessons: Record<string, { classes: string[]; site?: string | null; room?: string | null }>;
+    lessons: Record<string, { classes: string[]; activities?: string[]; site?: string | null; room?: string | null }>;
     classes: string[];
     articulations?: { groups: { id: string; class: string; name: string }[] };
     warnings: unknown[];

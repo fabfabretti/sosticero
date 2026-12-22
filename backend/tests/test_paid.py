@@ -9,6 +9,11 @@ from backend.tests.test_recovery import fixture
 
 
 class PaidTest(RecoveryTest):
+    def test_accepted_candidate_totals_ignore_unaccepted_without_changing_report(self):
+        state = {'asg': {'2026-01-01': {'a': dict(v='rp', t='PAID', accepted=True), 'b': dict(v='rp', t='PAID'), 'c': dict(v='rp', t='PAID', accepted=False)}, '2027-01-01': {'d': dict(v='rp', t='PAID', accepted=True)}}}
+        self.assertEqual(paid.accepted_totals(state)['rp'], 2)
+        self.assertEqual(paid.totals(state)['rp'], 4)
+
     def declare(self, teacher='rp', hours=None, weekday=0, expected=None):
         data = self.client.get('/api/paid-availability', params={'day': DAY}).json()
         ref = f'paidAvailability|{weekday}|{teacher}'
@@ -183,6 +188,8 @@ class PaidTest(RecoveryTest):
         ds['lessons']['rp|lun|2'] = dict(classes=[], site='centrale', activities=['CSS'], disabled=False)
         c = paid.candidate(ds, state, DAY, dict(h=2, sede='centrale', ids=['absent'], k='absent|2|1A'), ds['teachers']['rp'])
         self.assertIn('⚠ Attività: CSS', c['typeLabel'])
+        self.assertIn('Occupato: CSS', c['warnings'])
+        self.assertIn('A ricevimento', c['warnings'])
         self.assertIn('⚠ A ricevimento', c['typeLabel'])
 
     def test_paid_reception_is_warned_and_remains_assignable(self):
@@ -231,6 +238,8 @@ class PaidTest(RecoveryTest):
         future = '2026-10-19'
         self.client.post('/api/entries', json=dict(day=future, group='abs', id='absent', hours=[1])).raise_for_status()
         self.client.post('/api/assignments', json=dict(day=future, key='absent|1|1A', value='bottom', category='PAID')).raise_for_status()
+        self.assertEqual([c['id'] for c in self.cs(1) if c['ty'] == 'PAID'], ['bottom', 'rp'])
+        self.client.post('/api/assignments', json=dict(day=future, key='absent|1|1A', accepted=True)).raise_for_status()
         self.assertEqual([c['id'] for c in self.cs(1) if c['ty'] == 'PAID'], ['rp', 'bottom'])
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda _: self.choice('PAID').status_code, range(2)))
