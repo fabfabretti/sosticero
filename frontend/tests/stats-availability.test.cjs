@@ -154,10 +154,18 @@ test('availability refreshes by shared campus and future date and discards stale
   s.render('succursale');
   assert.equal(s.requests.length, count + 1);
 });
-test('print keeps the selected grid and week with the family ratio; empty totals have no fake percent', async () => {
-  const s = screen(); s.render(); s.requests[0].resolve(data); await settle();
+test('print shows both POT grids and week with the family ratio; empty totals have no fake percent', async () => {
+  const s = screen(); s.render(); s.requests[0].resolve({...data, cells:[{...data.cells[0], occupied:[{...rp, id:'occupied'}]}]}); await settle();
   let nodes = s.render('total', true);
-  assert.equal(nodes.filter(n => n.type === s.AvailabilityTable).length, 1);
+  const tables = nodes.filter(n => n.type === s.AvailabilityTable);
+  assert.equal(tables.length, 2);
+  assert.deepEqual(Array.from(tables[0].props.selected), ['available']);
+  assert.deepEqual(Array.from(tables[1].props.selected), ['available', 'occupied']);
+  assert.equal(tables[0].props.scaleMax, 3);
+  assert.equal(tables[1].props.scaleMax, 3);
+  const cells = tables.map(table => flatten(s.AvailabilityTable(table.props)).find(n => n.type === s.AvailabilityCell));
+  assert.equal(cells[0].props.max, cells[1].props.max);
+  assert.ok(nodes.some(n => n.type === 'h3' && n.props.children === 'Potenziamenti disponibili e impegnati'));
   assert.ok(nodes.some(n => n.props.className === 'availability-ratio'));
   const text = JSON.stringify(nodes);
   assert.match(text, /18/); assert.match(text, /50/); assert.match(text, /36/); assert.match(text, /40/);
@@ -221,7 +229,7 @@ test('category toggles independently filter counts, including none and all combi
     view=s.render();
   }
   assert.deepEqual(Array.from(view.find(n=>n.type===s.AvailabilityTable).props.selected),['recovery','paid']);
-  assert.equal(s.render('total',true).filter(n=>n.type===s.AvailabilityTable).length,1);
+  assert.equal(s.render('total',true).filter(n=>n.type===s.AvailabilityTable).length,2);
 });
 
 test('cached availability is isolated by campus and date and restores readiness on return', async () => {
@@ -241,4 +249,27 @@ test('week arrows move the selected date across month boundaries', () => {
   nodes = s.render();
   nodes.find(n => n.props?.['aria-label'] === 'Settimana successiva').props.onClick();
   assert.equal(s.render().find(n => n.type === 'input' && n.props.type === 'date').props.value, '2026-11-03');
+});
+
+
+test('POT detail leaves empty campuses blank and shows each type and totals', () => {
+  const s = screen();
+  const slots = [{site:'centrale', available:true, type:'POT'}, {site:'centrale', available:false, type:'POT/ALF'}];
+  const nodes = flatten(s.PotDetails({data:{...data, potDetails:[{id:'a', name:'Alfa', slots}]}}));
+  assert.ok(nodes.some(n => n.type === 'h3' && n.props.children === 'Dettaglio ore a disposizione dei docenti di potenziamento'));
+  const cells = flatten(nodes.find(n => n.type === 'tbody')).filter(n => n.type === 'td');
+  assert.equal(cells[1].props.children, null);
+  assert.equal(cells[2].props.className, 'pot-total');
+  assert.match(cells[3].props.children, /POT: 1\/1/);
+  assert.match(cells[3].props.children, /POT\/ALF: 0\/1/);
+  assert.ok(nodes.some(n => n.type === 'tfoot'));
+});
+
+
+test('occupied POT hours can be selected with available hours without double counting', () => {
+  const s = screen();
+  const cell = {...data.cells[0], occupied:[teachers[0], {id:'z', name:'Zeta', activities:['POT/ALF'], sites:['centrale']}]};
+  const nodes = flatten(s.AvailabilityCell({cell, selected:['available','occupied'], max:3, activeCell:null, onActivate(){}}));
+  assert.equal(nodes.find(n => n.type === 'td').props.children[0], 3);
+  assert.match(nodes.find(n => n.type === 'td').props['aria-label'], /3 docenti/);
 });

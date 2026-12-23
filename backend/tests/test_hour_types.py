@@ -66,6 +66,19 @@ class HourTypesTest(unittest.TestCase):
         self.assertNotIn('accepted', saved)
         self.assertNotIn('communicated', saved)
 
+    def test_refusing_occupied_assignment_records_history_and_releases_row(self):
+        self.set_type('code:PE', available=False, visible=True, school=True).raise_for_status()
+        self.assign('PE', exceptional=True).raise_for_status()
+        ref = f'asg|{DAY}|{self.key}'
+        stale = {ref: self.client.get('/api/day/' + DAY).json()['concurrency']['records'][ref]}
+        self.client.post('/api/assignments', json=dict(day=DAY, key=self.key, communicated=True)).raise_for_status()
+        self.assertEqual(self.client.post('/api/assignments', json=dict(day=DAY, key=self.key, refused=True, expected=stale)).status_code, 409)
+        self.client.post('/api/assignments', json=dict(day=DAY, key=self.key, refused=True)).raise_for_status()
+        archive = self.client.get('/api/export').json()
+        self.assertNotIn(self.key, archive['asg'][DAY])
+        self.assertEqual(archive['substitutionRefusals'][DAY][self.key][0]['teacher'], 'PE')
+        self.assertEqual(self.client.post('/api/assignments', json=dict(day=DAY, key=self.key, refused=True)).status_code, 422)
+
     def test_explicit_pot_family_policy(self):
         inventory = self.client.get('/api/hour-types').json()
         rules = inventory['types']
@@ -81,6 +94,16 @@ class HourTypesTest(unittest.TestCase):
         self.assertEqual(self.set_type('derived:itp', potFamily=True).status_code, 422)
         self.assertEqual(self.set_type('code:CPO', potFamily=False).status_code, 200)
         self.assertEqual(activity_label('CPO', self.inventory()), 'CPO')
+
+    def test_create_hour_code_and_add_to_pot_family(self):
+        self.assertEqual(self.client.post('/api/hour-types', json=dict(id='code:HELP', create=True)).status_code, 200)
+        rule = self.inventory()['code:HELP']
+        self.assertFalse(rule['available'])
+        self.assertFalse(rule['visible'])
+        self.assertEqual(self.client.post('/api/hour-types', json=dict(id='code:HELP', create=True)).status_code, 409)
+        self.assertEqual(self.client.post('/api/hour-types', json=dict(id='code:bad code', create=True)).status_code, 422)
+        self.set_type('code:HELP', potFamily=True).raise_for_status()
+        self.assertEqual(activity_label('HELP', self.inventory()), 'POT/HELP')
 
     def test_existing_coverage_row_survives_family_change(self):
         ds = normalize_dataset(self.raw)

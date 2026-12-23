@@ -619,6 +619,7 @@ thead th {
 .campus-succursale, .site-chip.succursale { --campus-edge: var(--s-border); --campus-fill: var(--s-bg); --campus-ink: var(--text); --campus-mark: var(--s); }
 .campus-unknown { --campus-edge: var(--border-strong); --campus-fill: var(--surface-2); --campus-ink: var(--text-muted); --campus-mark: var(--text-muted); }
 
+.stats-availability { border-top: 0; padding-top: 0; }
 .availability-date { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; }
 .availability-date input { min-height: 44px; padding: 6px 10px; color: var(--ink); background: var(--pan); border: 1px solid var(--line); border-radius: 5px; }
 .availability-switch { margin: 12px 0; }
@@ -921,3 +922,12 @@ a { color: var(--text); }
     --surface: #fff; --surface-2: #f4f3ef; --surface-3: #eae9e4; --border: #dddcd5; --border-strong: #c4c3ba;
   --text: #1c1c1a; --text-muted: #5d5c56; --text-faint: #85847d; --accent-fg: #fff; --accent-subtle: rgba(74,106,46,.10); --warn-bg: rgba(148,96,0,.13); --warn-border: rgba(148,96,0,.40); }
 }
+
+.pot-details { margin-top: 24px; }
+.pot-details h3 { margin-bottom: 6px; }
+.pot-details td:last-child { text-align: left; white-space: normal; min-width: 180px; }
+.pot-details .pot-total { background: color-mix(in srgb, var(--ink) 6%, var(--pan)); font-weight: 700; }
+.pot-details tfoot th, .pot-details tfoot td { position: sticky; bottom: 0; z-index: 1; background: var(--pan); border-top: 2px solid var(--ink); font-weight: 700; }
+.pot-details tfoot .pot-total { background: color-mix(in srgb, var(--ink) 10%, var(--pan)); }
+.pot-good { color: var(--acc); }
+.pot-low { color: var(--danger); }

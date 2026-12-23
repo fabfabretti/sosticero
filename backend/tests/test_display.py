@@ -59,7 +59,7 @@ class DisplayTest(unittest.TestCase):
         response = self.get()
         self.assertEqual(response.status_code, 200, response.text)
         data = response.json()
-        self.assertEqual(set(data), {'day', 'campus', 'updated', 'teachers', 'changes', 'incomplete', 'available'})
+        self.assertEqual(set(data), {'day', 'campus', 'updated', 'teachers', 'changes', 'incomplete', 'available', 'defaultMode'})
         self.assertEqual(data['teachers'], [dict(name='Àlba', slots=[
             dict(period=2, classe='1A', room='A12', kind='POT', replaced=['absent']), dict(period=2, classe='2A', room='Aula n.d.', kind='POT', replaced=['support'])])])
         self.assertEqual(self.get('succursale').json()['teachers'], [])

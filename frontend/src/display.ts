@@ -1,6 +1,6 @@
 export type DisplayTeacher = { name: string; slots: { period: number; classe: string; room: string; kind?: string; unconfirmed?: boolean; replaced: string[]; new?: boolean }[] };
 export type ScheduleChange = { classe: string; action: 'ENTRA' | 'ESCE'; period: number };
-export type DisplayData = { day: string; campus: string; updated: string; teachers: DisplayTeacher[]; changes: ScheduleChange[]; incomplete: boolean; available?: Record<number, { name: string; used: boolean }[]> };
+export type DisplayData = { day: string; campus: string; updated: string; teachers: DisplayTeacher[]; changes: ScheduleChange[]; incomplete: boolean; defaultMode?: 'righe' | 'tabella'; available?: Record<number, { name: string; used: boolean }[]> };
 export type DisplayState = { day: string; data?: DisplayData; error: boolean };
 
 export function updateAge(minutes: number) {

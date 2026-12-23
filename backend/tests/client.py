@@ -27,7 +27,7 @@ class TestClient(RawClient):
                 else:
                     refs = [concurrency.key('manualPermits', '', body['id'])]
                 kwargs['json'] = dict(body, expected={k: tokens.get(k, 'absent') for k in refs})
-        if route == 'hour-types' and isinstance(body, dict) and 'expected' not in body:
+        if route == 'hour-types' and isinstance(body, dict) and not body.get('create') and 'expected' not in body:
             versions = self.get('/api/hour-types').json().get('versions', {})
             kwargs['json'] = dict(body, expected=versions.get(body.get('id')))
         if str(url) == '/api/inbox/connection' and isinstance(body, dict) and 'expected' not in body:

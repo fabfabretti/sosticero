@@ -21,16 +21,16 @@ from fastapi import HTTPException
 
 HASHER = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
 COOKIE = 'sosticero_session'
-ADMIN_WRITES = {'articulations', 'articulations/preview', 'hour-types', 'receptions', 'receptions/preview', 'timetable', 'timetable/preview', 'import', 'import/preview', 'backups', 'backups/restore', 'inbox/connection', 'inbox/credentials', 'inbox/test', 'publication/schedule'}
-ADMIN_WRITES.add('recovery-settings')
+ADMIN_WRITES = {'articulations', 'articulations/preview', 'hour-types', 'receptions', 'receptions/preview', 'timetable', 'timetable/preview', 'import', 'import/preview', 'backups', 'backups/restore', 'inbox/connection', 'inbox/credentials', 'inbox/test', 'publication/schedule', 'display/settings'}
+ADMIN_WRITES.update({'recovery-settings', 'pot-settings'})
 SHARED_WRITES = {'student-groups', 'paid-availability', 'entries', 'assignments', 'permessi', 'manual-permits', 'orari/preview', 'orari/override'}
-READS = {'articulations', 'student-groups', 'publication', 'publication/schedule', 'paid-availability', 'hour-types', 'stats', 'stats/availability', 'orari', 'receptions', 'permessi', 'candidates', 'availability', 'export', 'backups', 'inbox', 'inbox/connection', 'inbox/summary'}
+READS = {'articulations', 'student-groups', 'publication', 'publication/schedule', 'display/settings', 'paid-availability', 'hour-types', 'stats', 'stats/availability', 'orari', 'receptions', 'permessi', 'candidates', 'availability', 'export', 'backups', 'inbox', 'inbox/connection', 'inbox/summary'}
 PUBLICATIONS = {'timetable', 'receptions', 'import', 'backups/restore'}
 
 CAMPUSES = ('centrale', 'succursale')
 ACCOUNT_FIELDS = ('id', 'username', 'name', 'admin', 'campuses', 'enabled', 'protected', 'revision')
-CONFIG_READS = {'hour-types', 'receptions', 'backups', 'inbox/connection', 'publication/schedule', 'settings/overview'}
-CONFIG_READS.add('recovery-settings')
+CONFIG_READS = {'hour-types', 'receptions', 'backups', 'inbox/connection', 'publication/schedule', 'display/settings', 'settings/overview'}
+CONFIG_READS.update({'recovery-settings', 'pot-settings'})
 
 
 def account_data(row):

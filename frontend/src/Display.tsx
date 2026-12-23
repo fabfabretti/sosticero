@@ -30,12 +30,15 @@ function TeacherTable({ teachers, indices }: { teachers: DisplayTeacher[]; indic
 export function Display({ published = false }: { published?: boolean } = {}) {
   const params = new URLSearchParams(window.location.search);
   const campus = params.get('campus');
-  const tableMode = params.get('mode') === 'tabella';
   const valid = campus === 'centrale' || campus === 'succursale';
   const [state, setState] = useState<DisplayState>({ day: romeDay(), error: false });
   const [page, setPage] = useState(0);
   const [layout, setLayout] = useState<{ columns: number; pages: number[][][]; fits: boolean; rowHeight?: number }>({ columns: 1, pages: [], fits: true });
   const [query, setQuery] = useState('');
+  const [mode, setMode] = useState(params.get('mode'));
+  const tableMode = (mode === 'tabella' || mode === 'righe' ? mode : state.data?.defaultMode || 'righe') === 'tabella';
+  useEffect(() => { const changed = () => setMode(new URLSearchParams(window.location.search).get('mode')); window.addEventListener('popstate', changed); return () => window.removeEventListener('popstate', changed); }, []);
+  const changeMode = (value: 'righe' | 'tabella') => { const url = new URL(window.location.href); url.searchParams.set('mode', value); window.history.pushState(null, '', url); setMode(value); };
   const [controls, setControls] = useState(false);
   const rotation = useRef({ remaining: 15000 });
   const [ring, setRing] = useState({ remaining: 15000, cycle: 0, started: Date.now() });
@@ -138,11 +141,11 @@ export function Display({ published = false }: { published?: boolean } = {}) {
       <div className="display-context"><p>{date}</p></div>
     </header>
     {!valid ? <div className="display-message"><h2>Scegli la sede del monitor</h2><p>Apri uno di questi collegamenti:</p>
-      <a href={'/display?campus=centrale' + (tableMode ? '&mode=tabella' : '')}>Centrale</a><a href={'/display?campus=succursale' + (tableMode ? '&mode=tabella' : '')}>Succursale</a></div> : <>
+      <a href={'/display?campus=centrale' + (mode === 'tabella' || mode === 'righe' ? '&mode=' + mode : '')}>Centrale</a><a href={'/display?campus=succursale' + (mode === 'tabella' || mode === 'righe' ? '&mode=' + mode : '')}>Succursale</a></div> : <>
       {(state.error || state.data?.incomplete) && <div className="display-warning" role="status">
         {state.error ? state.data ? 'Aggiornamento non riuscito · dati non aggiornati. Nuovo tentativo automatico.' : 'Display non disponibile. Nuovo tentativo automatico.' : 'Alcune assegnazioni sono da verificare in segreteria.'}
       </div>}
-      <label className="display-search">Cerca nelle supplenze<input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Docente o classe" /></label>
+      <div className="display-toolbar"><div className="display-view-switch" role="group" aria-label="Vista delle supplenze"><button type="button" aria-pressed={!tableMode} onClick={() => changeMode('righe')}>Righe</button><button type="button" aria-pressed={tableMode} onClick={() => changeMode('tabella')}>Tabella</button></div><label className="display-search"><span>Cerca nelle supplenze</span><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Docente o classe" /></label></div>
       <div className="display-area" ref={area}>
         {tableMode && (!state.data ? <p className="display-message" role="status">{state.error ? 'Impossibile caricare le supplenze.' : <Loading label="Caricamento supplenze…" />}</p> :
           !teachers.length ? <p className="display-message">{search && allTeachers.length ? 'Nessun risultato per la ricerca.' : 'Nessuna supplenza assegnata oggi per questa sede.'}</p> :

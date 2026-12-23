@@ -45,6 +45,14 @@ test('POT family membership preserves independent availability', async () => {
   assert.equal(policy.potFamily, false);
   assert.equal(policy.available, false);
 });
+test('administrator creates a new code through settings', async () => {
+  const c = component('src/HourTypes.tsx'); const calls = [];
+  const api = async (_url, body) => { if (!body) return {types: {}, needsReimport: false}; calls.push(body); return {}; };
+  const props = { api }; c.render(props); c.start(); await settle();
+  c.render(props).find(n => n.props?.id === 'new-hour-code').props.onChange({target:{value:'help'}});
+  c.render(props).find(n => n.type === 'button' && n.props.children === 'Crea sigla').props.onClick(); await settle();
+  assert.equal(calls[0].id, 'code:HELP'); assert.equal(calls[0].create, true);
+});
 test('type controls retain saved values on failure and update after successful save', async () => {
   const c = component('src/HourTypes.tsx'); let fail = false; const calls = [];
   const policy = { label: 'PE', available: false, visible: true, school: null, color: 'blue' };

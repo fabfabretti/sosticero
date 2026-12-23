@@ -27,6 +27,7 @@ import type { Row, Candidate, Data, AbsenceKind, Assignment, Teacher } from "./t
 import { TimetableImport } from "./TimetableImport";
 import { HourTypes } from "./HourTypes";
 import { RecoverySettings } from "./RecoverySettings";
+import { PotSettings } from "./PotSettings";
 import { PublicationSchedule } from './PublicationSchedule';
 import { CandidateDrawer } from "./CandidateDrawer";
 import { AttachmentField, RecordInfo, type ImageDraft, type AttachmentMap } from "./Attachments";
@@ -478,6 +479,7 @@ function Configuration() {
     </SettingsGroup>
     <SettingsGroup title="Regole supplenze" description="Impostazioni per l’assegnazione delle supplenze." status="">
       <RecoverySettings api={api} revision={backupRevision} />
+      <PotSettings api={api} revision={backupRevision} />
     </SettingsGroup>
     <SettingsGroup title="Tipi di ora" description="Disponibilità, visibilità e famiglie dei tipi di ora." status={hourSummary}>
       <HourTypes api={api} onSummary={setHourSummary} revision={`${backupRevision}:${JSON.stringify(data)}`} />
@@ -1273,7 +1275,7 @@ function Supplenze() {
                             onCommunicate={() => void mutate("assignments", { day, key: r.k, communicated: !assigned[r.k].communicated })}
                             onAccept={() => void mutate("assignments", { day, key: r.k, accepted: !assigned[r.k].accepted })} />}
                           {assigned[r.k]?.t === "PAID" && <PaidActions key={`${day}|${r.k}|${assigned[r.k].v}`} day={day} row={r} recipientName={name(assigned[r.k].v)} signature={account?.name || ""} assignment={assigned[r.k]} busy={busy} canAssign={canAssign(r.sede)} onRefuse={() => void mutate("assignments", { day, key: r.k, refused: true })} onAccept={() => void mutate("assignments", { day, key: r.k, accepted: !assigned[r.k].accepted })} onNotify={() => void mutate("assignments", { day, key: r.k, notified: !(assigned[r.k].notified || assigned[r.k].communicated) })} />}
-                          {assigned[r.k]?.exceptional && !["PAID", "RP", "MANUAL"].includes(assigned[r.k].t) && <PaidActions key={`${day}|${r.k}|${assigned[r.k].v}`} occupied day={day} row={r} recipientName={name(assigned[r.k].v)} signature={account?.name || ""} assignment={assigned[r.k]} busy={busy} canAssign={canAssign(r.sede)} activity={data?.dataset.lessons?.[`${assigned[r.k].v}|${["dom", "lun", "mar", "mer", "gio", "ven", "sab"][new Date(day + "T12:00").getDay()]}|${r.h}`]?.activities?.join(", ")} onRefuse={() => {}} onAccept={() => void mutate("assignments", { day, key: r.k, accepted: !assigned[r.k].accepted })} onNotify={() => void mutate("assignments", { day, key: r.k, communicated: !assigned[r.k].communicated })} />}
+                          {assigned[r.k]?.exceptional && !["PAID", "RP", "MANUAL"].includes(assigned[r.k].t) && <PaidActions key={`${day}|${r.k}|${assigned[r.k].v}`} occupied day={day} row={r} recipientName={name(assigned[r.k].v)} signature={account?.name || ""} assignment={assigned[r.k]} busy={busy} canAssign={canAssign(r.sede)} activity={data?.dataset.lessons?.[`${assigned[r.k].v}|${["dom", "lun", "mar", "mer", "gio", "ven", "sab"][new Date(day + "T12:00").getDay()]}|${r.h}`]?.activities?.join(", ")} onRefuse={() => void mutate("assignments", { day, key: r.k, refused: true })} onAccept={() => void mutate("assignments", { day, key: r.k, accepted: !assigned[r.k].accepted })} onNotify={() => void mutate("assignments", { day, key: r.k, communicated: !assigned[r.k].communicated })} />}
                           {entryExitBoundary(r.k, assigned) && <span className="opt communicated">
                             <button type="button" className={assigned[r.k].communicated ? "on" : ""}
                               aria-pressed={assigned[r.k].communicated === true} disabled={busy || !canAssign(r.sede)}

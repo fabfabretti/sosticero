@@ -26,6 +26,7 @@ def report(history, state, policies, selected, campus='total'):
     neutral = dict(abs={}, permessi={}, asg={}, cf={})
     cells, versions = [], []
     total = enabled = unknown = unknown_pot = 0
+    details = {}
     for weekday, d in enumerate(dates):
         ds = timetables.dataset(history, d)
         rules = merge_types(ds, policies)
@@ -34,11 +35,16 @@ def report(history, state, policies, selected, campus='total'):
         active = {i: t for i, t in ds['teachers'].items() if not t.get('retired') and not t.get('unavailable')}
         debt = {i for i in active if recovery.eligible(permits, i, d, history.get('_showExpiredRecoveries', False))}
         for h in HOURS:
-            ordinary, rp, payment = [], [], []
+            ordinary, occupied, rp, payment = [], [], [], []
             for i, teacher in active.items():
-                if student_groups.at(ds, i, d, h):
-                    continue
+                group = student_groups.at(ds, i, d, h)
                 l = lesson(ds, i, d, h)
+                if group:
+                    if l and any(pot_family(c, rules) for c in activity_codes(l)):
+                        site = group.get('site')
+                        if campus == 'total' or campus == site:
+                            occupied.append(dict(id=i, name=teacher['name'], activities=[activity_label(c, rules) for c in activity_codes(l)], sites=[site] if site else []))
+                    continue
                 if l:
                     codes = activity_codes(l)
                     if not codes:
@@ -51,13 +57,20 @@ def report(history, state, policies, selected, campus='total'):
                         unknown += 1
                         unknown_pot += int(family)
                     available = not l.get('disabled') and not NOT_DISPOSABLE.intersection(codes) and all(rules['code:' + c]['available'] for c in codes)
+                    if family:
+                        person = details.setdefault(i, dict(id=i, name=teacher['name'], slots=[]))
+                        person['slots'].append(dict(site=site, available=available, type='/'.join(activity_label(c, rules) for c in codes)))
                     if campus != 'total' and campus != site:
                         continue
                     if family:
                         total += 1
                         enabled += int(available)
-                    if available:
-                        ordinary.append(dict(id=i, name=teacher['name'], activities=[activity_label(c, rules) for c in codes], sites=[site] if site else []))
+                    if available or family:
+                        person = dict(id=i, name=teacher['name'], activities=[activity_label(c, rules) for c in codes], sites=[site] if site else [])
+                        if available:
+                            ordinary.append(person)
+                        elif family:
+                            occupied.append(person)
                 elif i in debt and not receptions.at(ds, i, d, h):
                     sites = [s for s in SITES if (campus == 'total' or campus == s) and
                              rp_context(ds, neutral, d, dict(h=h, sede=s, k=''), i)[0]]
@@ -71,7 +84,7 @@ def report(history, state, policies, selected, campus='total'):
                     payment.append(dict(id=i, name=teacher['name'], activities=['PAID'], sites=sites, uncertain=info['uncertain']))
             by_name = lambda t: (t['name'].casefold(), t['id'])
             cells.append(dict(date=d, weekday=weekday,
-                              hour=h, available=sorted(ordinary, key=by_name), recovery=sorted(rp, key=by_name), paid=sorted(payment, key=by_name)))
+                              hour=h, available=sorted(ordinary, key=by_name), occupied=sorted(occupied, key=by_name), recovery=sorted(rp, key=by_name), paid=sorted(payment, key=by_name)))
     return dict(campus=campus, start=dates[0], end=dates[-1], dates=dates, versions=versions,
                 cells=cells, pot=dict(enabled=enabled, total=total, percentage=100 * enabled / total if total else None, reference=40),
-                unknown=dict(hours=unknown, pot=unknown_pot))
+                unknown=dict(hours=unknown, pot=unknown_pot), potDetails=sorted(details.values(), key=lambda t: (t['name'].casefold(), t['id'])))

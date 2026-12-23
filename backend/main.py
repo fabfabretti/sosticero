@@ -231,6 +231,20 @@ def create_app(path=None, seed=None):
             store.write(db, "hourTypes", merged)
         return merged
 
+    @app.get('/api/pot-settings')
+    def get_pot_settings():
+        with store.connect() as db:
+            return {'target': store.read(db, 'potTarget', 40)}
+
+    @app.post('/api/pot-settings')
+    def set_pot_settings(data: dict):
+        target = data.get('target')
+        if set(data) != {'target'} or type(target) not in (int, float) or not 0 <= target <= 100:
+            raise ValueError('Il target deve essere una percentuale tra 0 e 100.')
+        with store.connect() as db:
+            store.write(db, 'potTarget', target)
+        return data
+
     @app.get('/api/recovery-settings')
     def get_recovery_settings():
         with store.connect() as db:
@@ -258,6 +272,14 @@ def create_app(path=None, seed=None):
             db.execute("BEGIN IMMEDIATE")
             current = policies(db, store.read(db, "dataset"))
             key = data.get("id")
+            if data.get('create') is True:
+                if set(data) != {'id', 'create'} or not isinstance(key, str) or not re.fullmatch(r'code:[A-Z0-9_-]{1,32}', key):
+                    raise ValueError('Sigla non valida: usa lettere, numeri, trattini o underscore (massimo 32 caratteri).')
+                if key in current:
+                    raise HTTPException(409, 'Sigla già presente: ricarica i tipi di ora.')
+                current[key] = dict(label=key[5:], available=False, visible=False, school=None, color='blue')
+                store.write(db, 'hourTypes', current)
+                return current
             expected = data.pop('expected', None)
             if isinstance(key, str) and key in current and expected != concurrency.digest(current[key]):
                 raise HTTPException(409, 'Regola modificata: ricarica i valori salvati.')
@@ -443,7 +465,9 @@ def create_app(path=None, seed=None):
                 history = dict(history, versions=[dict(v, dataset=presented(db, v['dataset'])) for v in history['versions']])
             state = store.read(db, 'state', EMPTY)
             rules = store.read(db, 'hourTypes', {})
-            return availability.report(history, state, rules, selected, campus)
+            result = availability.report(history, state, rules, selected, campus)
+            result['pot']['reference'] = store.read(db, 'potTarget', 40)
+            return result
 
     @app.get('/api/day/{day}')
     def get_day(day: date):
@@ -477,6 +501,7 @@ def create_app(path=None, seed=None):
             except ValueError:
                 raise HTTPException(503, 'Orario non disponibile.')
             result = display.project(presented(db, ds), state, day, campus)
+            result['defaultMode'] = store.read(db, 'displaySettings', {}).get('defaultMode', 'righe')
         return dict(day=day, campus=campus, updated=today.isoformat(), **result)
 
     def capture_publication(day, campus):
@@ -490,6 +515,7 @@ def create_app(path=None, seed=None):
             except ValueError:
                 raise HTTPException(503, 'Orario non disponibile.')
             result = display.project(presented(db, ds), state, day, campus)
+            result['defaultMode'] = store.read(db, 'displaySettings', {}).get('defaultMode', 'righe')
         return dict(day=day, campus=campus, updated=now.isoformat(), **result)
 
     def publication_schedule():
@@ -506,6 +532,20 @@ def create_app(path=None, seed=None):
     def publication_status(request: Request, campus: Literal['centrale','succursale']):
         if campus not in request.state.account['campuses']: raise HTTPException(403, 'Sede non autorizzata.')
         return publisher.status(campus)
+
+    @app.get('/api/display/settings')
+    def get_display_settings():
+        with store.connect() as db:
+            return {'defaultMode': store.read(db, 'displaySettings', {}).get('defaultMode', 'righe')}
+
+    @app.post('/api/display/settings')
+    def set_display_settings(data: dict):
+        if set(data) != {'defaultMode'} or data['defaultMode'] not in ('righe', 'tabella'):
+            raise ValueError('Modalità del display non valida.')
+        with store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            store.write(db, 'displaySettings', data)
+        return data
 
     @app.get('/api/publication/schedule')
     def get_publication_schedule():
@@ -1413,8 +1453,8 @@ def create_app(path=None, seed=None):
                     raise ValueError('Il rifiuto non può essere combinato con altre modifiche.')
                 old = assignments.get(e.key)
                 notice = campus_notices.groups(ds, state, e.day.isoformat()).get(e.key) if e.campus_notice else None
-                if e.key not in current_rows or not old or (not notice if e.campus_notice else old.get('t') not in confirmation.ACCEPTANCE_TYPES):
-                    raise ValueError('Rifiuto disponibile solo per recuperi, ore a pagamento o cambi sede già assegnati.')
+                if e.key not in current_rows or not old or (not notice if e.campus_notice else not confirmation.eligible(old)):
+                    raise ValueError('Rifiuto disponibile solo per supplenze con conferma o cambi sede già assegnati.')
                 members = notice['rows'] if notice else [current_rows[e.key]]
                 teachers = presented(db, ds)['teachers']
                 for row in members:
@@ -1514,10 +1554,14 @@ def create_app(path=None, seed=None):
             images = attachments.export(db, state)
             labels = canonical_names(db)
             finance = store.read(db, 'paidFinance', paid_finance.empty())
-        return dict(schema=15, showExpiredRecoveries=history['_showExpiredRecoveries'], articulations=history['_articulations'], teacherQualificationsVersion=1, studentGroupHours=history['_studentGroups'], paidFinance=finance, teacherAppointments=history['_appointments'], receptions=history['_receptions'], teacherNames=labels, timetables={k: v for k, v in history.items() if not k.startswith('_')}, timetableOverrides=history['_overrides'], attachments=images, datasetId='v1:'+','.join(sorted(ds['teachers'])), hourTypes=rules, statistics=facts, **state)
+            pot_target = store.read(db, 'potTarget', 40)
+        return dict(schema=15, potTarget=pot_target, showExpiredRecoveries=history['_showExpiredRecoveries'], articulations=history['_articulations'], teacherQualificationsVersion=1, studentGroupHours=history['_studentGroups'], paidFinance=finance, teacherAppointments=history['_appointments'], receptions=history['_receptions'], teacherNames=labels, timetables={k: v for k, v in history.items() if not k.startswith('_')}, timetableOverrides=history['_overrides'], attachments=images, datasetId='v1:'+','.join(sorted(ds['teachers'])), hourTypes=rules, statistics=facts, **state)
 
     @app.post('/api/import')
     def import_state(data: dict, preview: bool = False):
+        target = data.get('potTarget', 40)
+        if type(target) not in (int, float) or not 0 <= target <= 100:
+            raise ValueError('Target POT non valido.')
         if type(data.get('showExpiredRecoveries', False)) is not bool:
             raise ValueError('Configurazione recuperi non valida.')
         with store.connect() as db:
@@ -1655,6 +1699,7 @@ def create_app(path=None, seed=None):
             store.write(db, 'paidFinance', finance)
             store.write(db, 'teacherQualificationsVersion', 1)
             store.write(db, 'showExpiredRecoveries', data.get('showExpiredRecoveries', False))
+            store.write(db, 'potTarget', target)
         return {'ok': True, 'overrides': restore_review}
 
     @app.post('/api/import/preview')

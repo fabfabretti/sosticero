@@ -183,7 +183,14 @@ test('empty historical report keeps availability and its shared campus scope; av
   assert.equal(section.props.campus, 'total');
   section.props.onReady(true);
   nodes = s.render();
+  assert.equal(nodes.find(n => n.type === 'button' && n.props.children === 'Stampa report').props.disabled, true);
+  nodes.find(n => n.props.role === 'tab' && n.props.children === 'A disposizione').props.onClick();
+  nodes = s.render();
   assert.equal(nodes.find(n => n.type === 'button' && n.props.children === 'Stampa report').props.disabled, false);
+  nodes.find(n => n.type === 'button' && n.props.children === 'Stampa report').props.onClick();
+  nodes = s.render();
+  assert.equal(nodes.find(n => n.props.id === 'stats-panel-trends').props.hidden, true);
+  assert.equal(nodes.find(n => n.props.id === 'stats-panel-availability').props.hidden, false);
   nodes.find(n => n.type === 'button' && n.props.children === 'Succursale').props.onClick();
   nodes = s.render();
   assert.equal(nodes.find(n => n.type === 'stats-availability').props.campus, 'succursale');
@@ -200,7 +207,7 @@ test('summary omits incomplete coverage and heatmap keeps only demand and absent
   assert.deepEqual(flatten(selector).filter(n => n.type === 'button').map(n => n.props.children), ['Ore da coprire', 'Docenti assenti']);
   nodes.find(n => n.type === 'button' && n.props.children === 'Stampa report').props.onClick();
   const previewNodes = s.render();
-  assert.ok(previewNodes.some(n => n.props?.className === 'stats-report-notice'));
+  assert.ok(!previewNodes.some(n => n.props?.className === 'stats-report-notice'));
   assert.ok(!previewNodes.some(n => n.type?.name === 'Values' && n.props.caption === 'Uso giornaliero delle coperture'));
   const teacher = previewNodes.find(n => n.type?.name === 'Values' && n.props.headings[0] === 'Docente');
   assert.equal(teacher.props.rows[0][0], 'Docente 1');
@@ -221,30 +228,32 @@ test('campus survives remounts and invalid or unavailable storage falls back to 
   s.render();assert.match(s.requests[0].url,/campus=total/);
 });
 
-test('tabs persist and keyboard navigation preserves the complete print preview', async () => {
+test('tabs stay usable while historical data loads and preserve print preview', async () => {
   const saved = new Map();
   const storage = {getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
-  const s=screen(storage); s.render(); s.requests[0].resolve(fixture); await settle();
-  let nodes=s.render();
+  const s=screen(storage); let nodes=s.render();
   const tab=label=>nodes.find(n=>n.props.role==='tab' && n.props.children===label);
-  assert.equal(tab('Andamento').props['aria-selected'],true);
-  tab('A disposizione').props.onClick();nodes=s.render();
-  assert.equal(saved.get('stats-tab'),'availability');
+  tab('A disposizione').props.onClick(); nodes=s.render();
   assert.equal(nodes.find(n=>n.props.id==='stats-panel-trends').props.hidden,true);
   assert.equal(nodes.find(n=>n.props.id==='stats-panel-availability').props.hidden,false);
-  assert.ok(nodes.some(n=>n.type==='stats-availability'));
-  const fresh=screen(storage);fresh.render();
-  assert.equal(fresh.render().find(n=>n.props.id==='stats-tab-availability').props['aria-selected'],true);
-  tab('A disposizione').props.onKeyDown({key:'End',preventDefault(){}});nodes=s.render();
-  assert.equal(tab('Classi e docenti').props['aria-selected'],true);
-  tab('Classi e docenti').props.onKeyDown({key:'ArrowRight',preventDefault(){}});nodes=s.render();
+  const trends=nodes.find(n=>n.props.id==='stats-panel-trends');
+  assert.ok(flatten(trends).some(n=>n.type?.name==='LoadingRegion' && n.props.local));
+  assert.equal(saved.get('stats-tab'),'availability');
+  s.requests[0].resolve(fixture); await settle(); nodes=s.render();
+  tab('A disposizione').props.onKeyDown({key:'ArrowRight',preventDefault(){}}); nodes=s.render();
   assert.equal(tab('Andamento').props['aria-selected'],true);
-  tab('Andamento').props.onKeyDown({key:'ArrowLeft',preventDefault(){}});nodes=s.render();
+  assert.equal(nodes.filter(n=>n.props.role==='tab').length,2);
+  const panel=nodes.find(n=>n.props.id==='stats-panel-trends');
+  assert.ok(flatten(panel).some(n=>n.props.children==='Classi interessate'));
+  assert.ok(flatten(panel).some(n=>n.props.children==='Assenze per docente'));
+  assert.ok(flatten(nodes.find(n=>n.props.className==='stats-heading')).some(n=>n.props.children==='Stampa report'));
   nodes.find(n=>n.type==='button' && n.props.children==='Stampa report').props.onClick();nodes=s.render();
-  assert.ok(nodes.filter(n=>n.props.role==='tabpanel').every(n=>!n.props.hidden));
+  assert.equal(nodes.find(n=>n.props.id==='stats-panel-trends').props.hidden,false);
+  assert.equal(nodes.find(n=>n.props.id==='stats-panel-availability').props.hidden,true);
   nodes.find(n=>n.type==='button' && n.props.children==='Torna alle statistiche').props.onClick();nodes=s.render();
-  assert.equal(tab('Classi e docenti').props['aria-selected'],true);
-  assert.equal(s.requests.length,1);
+  assert.equal(tab('Andamento').props['aria-selected'],true);
+  const old=screen({getItem:k=>k==='stats-tab'?'people':null,setItem(){}});old.render();
+  assert.equal(old.render().find(n=>n.props.id==='stats-tab-trends').props['aria-selected'],true);
 });
 
 test('metric help, pie, teacher rows and CSV use absent teacher-hours', async()=>{
@@ -359,12 +368,12 @@ test('print report identifies Sosticero and hides teacher names, including direc
   assert.match(css, /\.stats-print-preview\s*\{[^}]*--paper-accent:\s*#4a6a2e/s);
 });
 
-test('reconstructed hours stay in the methodology without a warning banner', async () => {
+test('reconstructed methodology is not shown on the page', async () => {
   const s = screen(); s.render();
   s.requests[0].resolve({ ...fixture, provenance: { reconstructed: 2 } }); await settle();
   const nodes = s.render();
   assert.ok(!nodes.some(n => n.props?.className === 'stats-warning'));
-  assert.ok(nodes.some(n => n.type === 'p' && String(n.props.className).includes('stats-method') && JSON.stringify(n.props.children).includes('ricostruite')));
+  assert.ok(!nodes.some(n => n.type === 'summary' && String(n.props.children).includes('Metodo e qualità')));
 });
 
 

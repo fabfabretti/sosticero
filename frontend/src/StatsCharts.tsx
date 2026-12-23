@@ -62,5 +62,5 @@ export function DemandCalendar({ start, end, daily }: { start: string; end: stri
     months.push(<div className="demand-month" key={`${year}-${month}`}><strong>{title}</strong><div className="demand-month-grid">{cells}</div></div>);
     cursor.setUTCMonth(month + 1);
   }
-  return <div><p className="stats-method">Ore da coprire per giorno · colore più intenso = maggiore domanda. Grigio: nessun dato registrato.</p><div className="demand-calendar" aria-label="Domanda giornaliera">{months}</div></div>;
+  return <div><div className="demand-calendar" aria-label="Domanda giornaliera">{months}</div></div>;
 }

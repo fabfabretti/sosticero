@@ -8,13 +8,43 @@ import { todayInRome } from "./StatsCalendar";
 type Teacher = { id: string; name: string; activities: string[]; sites: string[]; uncertain?: boolean };
 export type AvailabilityReport = {
   campus: string; start: string; end: string; dates: string[];
-  cells: { date: string; weekday: number; hour: number; available: Teacher[]; recovery: Teacher[]; paid?: Teacher[] }[];
+  cells: { date: string; weekday: number; hour: number; available: Teacher[]; occupied?: Teacher[]; recovery: Teacher[]; paid?: Teacher[] }[];
   pot: { enabled: number; total: number; percentage: number | null; reference: number };
   unknown: { hours: number; pot: number };
+  potDetails: { id: string; name: string; slots: PotSlot[] }[];
 };
+type PotSlot = { site: string | null; available: boolean; type: string };
+const ratio = (slots: PotSlot[], target: number) => {
+  if (!slots.length) return null;
+  const enabled = slots.filter(s => s.available).length;
+  const percentage = 100 * enabled / slots.length;
+  return <>{enabled} / {slots.length} · <strong className={percentage >= target ? "pot-good" : "pot-low"}>{fmt(percentage)}%</strong></>;
+};
+const breakdown = (slots: PotSlot[]) => Object.entries(slots.reduce<Record<string, { enabled: number; total: number }>>((result, slot) => {
+  const item = result[slot.type] ||= { enabled: 0, total: 0 };
+  item.total++; if (slot.available) item.enabled++;
+  return result;
+}, {})).sort(([a], [b]) => a.localeCompare(b, "it")).map(([type, count]) => `${type}: ${count.enabled}/${count.total}`).join(" · ") || "—";
+export function PotDetails({ data, preview = false }: { data: AvailabilityReport; preview?: boolean }) {
+  const teachers = data.potDetails || [];
+  const all = teachers.flatMap(t => t.slots);
+  const columns = ["centrale", "succursale", "total"];
+  const selected = (slots: PotSlot[], site: string) => site === "total" ? slots : slots.filter(s => s.site === site);
+  return <section className="pot-details"><h3>Dettaglio ore a disposizione dei docenti di potenziamento</h3>
+    <div className="stats-scroll" tabIndex={0} role="region" aria-label="Potenziamenti per docente e sede"><table>
+      <thead><tr><th scope="col">Docente</th><th scope="col">Centrale</th><th scope="col">Succursale</th><th scope="col" className="pot-total">Totale</th><th scope="col">Tipi · disponibili / totali</th></tr></thead>
+      <tbody>{teachers.map(t => <tr key={t.id}><th scope="row">{t.name}</th>{columns.map(site => <td key={site} className={site === "total" ? "pot-total" : undefined}>{ratio(selected(t.slots, site), data.pot.reference)}</td>)}<td>{breakdown(t.slots)}</td></tr>)}</tbody>
+      <tfoot><tr><th scope="row">Totale</th>{columns.map(site => <td key={site} className={site === "total" ? "pot-total" : undefined}>{ratio(selected(all, site), data.pot.reference)}</td>)}<td>{breakdown(all)}</td></tr></tfoot>
+    </table></div>
+    <p className="availability-ratio"><strong className={data.pot.percentage === null ? undefined : data.pot.percentage >= data.pot.reference ? "pot-good" : "pot-low"}>POT disponibili: {fmt(data.pot.enabled)} / {fmt(data.pot.total)} ore · {fmt(data.pot.percentage)}{data.pot.percentage === null ? "" : "%"}</strong><span>Riferimento atteso: {data.pot.reference}%</span></p>
+    {!preview && <p className="stats-method">Ore della famiglia POT abilitate / totale in orario nella settimana {data.start} — {data.end}. Ore disabilitate incluse nel totale; recuperi esclusi. {data.pot.total === 0 && "Nessuna ora POT o della sua famiglia nella sede selezionata."}</p>}
+    {all.some(s => !s.site) && <p className="stats-method">Le ore senza sede verificabile sono incluse nel totale, ma non nei totali delle singole sedi.</p>}
+    {!teachers.length && <p>Nessuna ora della famiglia POT nella settimana selezionata.</p>}
+  </section>;
+}
 const campusName = (campus: string) => campus === "total" ? "Entrambi" : campuses[campus];
 const teacherLine = (t: Teacher) => `${t.name} - ${t.activities.map(a => a.replaceAll(".", "")).join("/")} - ${t.sites.length ? t.sites.map(s => s === "centrale" ? "C" : "S").join("/") : "?"}${t.uncertain ? " · Sede da verificare" : ""}`;
-const categories = { available: "Potenziamenti disponibili", recovery: "Recuperi permesso", paid: "A pagamento" };
+const categories = { available: "Potenziamenti disponibili", occupied: "Potenziamenti impegnati", recovery: "Recuperi permesso", paid: "A pagamento" };
 type Category = keyof typeof categories;
 const defaultSelection: Category[] = ["available"];
 const people = (cell: AvailabilityReport["cells"][number], selected: Category[]) =>
@@ -56,10 +86,10 @@ export function AvailabilityCell({ cell, selected = defaultSelection, max, activ
   </td>;
 }
 
-export function AvailabilityTable({ data, selected = defaultSelection }: { data: AvailabilityReport; selected?: Category[] }) {
+export function AvailabilityTable({ data, selected = defaultSelection, scaleMax }: { data: AvailabilityReport; selected?: Category[]; scaleMax?: number }) {
   const [activeCell, setActiveCell] = useState<string | null>(null);
   const title = selected.map(category => categories[category]).join(" + ") || "Nessuna categoria selezionata";
-  const max = Math.max(1, ...data.cells.map(c => people(c, selected).length));
+  const max = scaleMax ?? Math.max(1, ...data.cells.map(c => people(c, selected).length));
   return <div className="stats-scroll" tabIndex={0} role="region" aria-label={title + " per giorno e ora"}>
     <table className="stats-heatmap">
       <caption>{title} · {campusName(data.campus)} · {data.start} — {data.end}</caption>
@@ -76,6 +106,7 @@ export function StatsAvailability({ campus, preview, onReady }: { campus: string
   const [date, setDate] = useState(todayInRome());
   const [selected, setSelected] = useState<Category[]>(defaultSelection);
   const [data, setData] = useState<AvailabilityReport>();
+  const printScaleMax = Math.max(1, ...(data?.cells.map(c => people(c, ["available", "occupied"]).length) || []));
 
   const moveWeek = (days: number) => {
     if (!date) return;
@@ -98,7 +129,6 @@ export function StatsAvailability({ campus, preview, onReady }: { campus: string
     <div className="stats-panel-heading"><h2>A disposizione</h2>
       <div className="availability-date"><button className="ui-button" aria-label="Settimana precedente" disabled={!date} onClick={() => moveWeek(-7)}>‹</button><label>Settimana del <input type="date" value={date} onChange={e => setDate(e.target.value)} /></label><button className="ui-button" aria-label="Settimana successiva" disabled={!date} onClick={() => moveWeek(7)}>›</button></div>
     </div>
-    {!preview && <p className="stats-method">Disponibilità sulla carta · {campusName(campus)}. Orario e modifiche di Orari, senza sottrarre assenze o supplenze giornaliere.</p>}
     <div className="site-filter availability-switch" role="group" aria-label="Tipo di disponibilità">
       {(Object.keys(categories) as Category[]).map(category => <button key={category} className={selected.includes(category) ? "active" : ""} aria-pressed={selected.includes(category)} onClick={() => setSelected(selected.includes(category) ? selected.filter(value => value !== category) : [...selected, category])}>{categories[category]}</button>)}
     </div>
@@ -106,11 +136,14 @@ export function StatsAvailability({ campus, preview, onReady }: { campus: string
 
     <LoadingRegion local pending={loading} blocked={!ready} error={loadError} retry={() => void refresh().catch(() => {})}>{data && <>
       {preview && <p className="stats-method">{campusName(campus)} · {data.start} — {data.end}</p>}
-      <AvailabilityTable data={data} selected={selected} />
-      <p className="availability-ratio"><strong>POT disponibili: {fmt(data.pot.enabled)} / {fmt(data.pot.total)} ore · {fmt(data.pot.percentage)}{data.pot.percentage === null ? "" : "%"}</strong><span>Riferimento atteso: {data.pot.reference}%</span></p>
-      {!preview && <p className="stats-method">Ore della famiglia POT abilitate / totale in orario nella settimana {data.start} — {data.end}. Ore disabilitate incluse nel totale; recuperi esclusi. {data.pot.total === 0 && "Nessuna ora POT o della sua famiglia nella sede selezionata."}</p>}
+      {preview ? <>
+        <h3>Potenziamenti disponibili</h3>
+        <AvailabilityTable data={data} selected={["available"]} scaleMax={printScaleMax} />
+        <h3>Potenziamenti disponibili e impegnati</h3>
+        <AvailabilityTable data={data} selected={["available", "occupied"]} scaleMax={printScaleMax} />
+      </> : <AvailabilityTable data={data} selected={selected} />}
+      <PotDetails data={data} preview={preview} />
       {!preview && data.unknown.hours > 0 && <p className="stats-method">{fmt(data.unknown.hours)} ore senza sede verificabile, di cui {fmt(data.unknown.pot)} della famiglia POT: incluse solo in Entrambi.</p>}
     </>}</LoadingRegion>
-    {!preview && <p className="stats-method">Attiva o disattiva le categorie da includere nella tabella. Potenziamenti disponibili: attività abilitate nell’orario. Recuperi permesso: ore favorevoli con debito recuperabile alla data, incluse le ore scadute se abilitate in Configurazione. A pagamento: disponibilità a pagamento compatibili con la sede. Ogni docente conta una volta per cella, anche in più categorie. Le sedi incerte sono indicate come da verificare. I recuperi sono opportunità alternative: la stessa ora da recuperare può apparire in più celle e non va sommata.</p>}
   </section>;
 }

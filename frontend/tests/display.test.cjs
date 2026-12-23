@@ -356,3 +356,16 @@ test('table groups the hour and shows available teachers and used status', () =>
   assert.ok(view.nodes.some(n => n.props?.className === 'display-availability-used' && n.props.children === 'Verdi'));
   assert.match(board({ ...data, available: undefined }, true, [[[0]]], '', '&mode=tabella').text, /Disponibilità non ancora pubblicate/);
 });
+
+
+test('the default view and explicit modes choose the right controls', () => {
+  const data = { updated: new Date().toISOString(), changes: [], teachers: [], defaultMode: 'tabella' };
+  for (const [mode, table] of [['', true], ['&mode=righe', false], ['&mode=tabella', true], ['&mode=unknown', true]]) {
+    const view = board(data, true, [[[0]]], '', mode);
+    const buttons = view.nodes.filter(n => n.type === 'button' && ['Righe', 'Tabella'].includes(n.props.children));
+    assert.equal(buttons.length, 2);
+    assert.equal(buttons[0].props['aria-pressed'], !table);
+    assert.equal(buttons[1].props['aria-pressed'], table);
+  }
+  assert.equal(board({ ...data, defaultMode: undefined }).nodes.find(n => n.type === 'button' && n.props.children === 'Righe').props['aria-pressed'], true);
+});

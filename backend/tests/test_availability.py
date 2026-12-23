@@ -51,6 +51,37 @@ class AvailabilityTest(unittest.TestCase):
         self.assertEqual(self.report('succursale')['pot']['enabled'], 0)
         self.assertEqual(self.report('succursale')['pot']['total'], 1)
 
+    def test_occupied_pot_includes_disabled_policy_off_and_student_group(self):
+        from backend import student_groups
+        self.ds['lessons']['pot|lun|2']['disabled'] = True
+        self.ds['lessons']['blank|lun|2'] = dict(classes=[], activities=['ALF'], site='succursale')
+        self.ds['lessons']['co|lun|2'] = dict(classes=[], activities=['PE'], site=None)
+        self.rules['code:ALF']['available'] = False
+        history = timetables.baseline(self.ds)
+        with patch.object(student_groups, 'at', side_effect=lambda ds, i, d, h: {'site': 'succursale'} if i == 'co' and d == MONDAY.isoformat() and h == 2 else None):
+            both = self.cell(self.report(history=history))['occupied']
+            self.assertEqual({t['id'] for t in both}, {'pot', 'blank', 'co'})
+            self.assertEqual({t['id'] for t in self.cell(self.report('centrale', history))['occupied']}, {'pot'})
+            self.assertEqual({t['id'] for t in self.cell(self.report('succursale', history))['occupied']}, {'blank', 'co'})
+            self.assertNotIn('pot', [t['id'] for t in self.cell(self.report(history=history))['available']])
+
+    def test_details_reconcile_campuses_and_mixed_types(self):
+        self.ds['lessons']['pot|lun|2'].update(activities=['POT', 'ALF'], disabled=True)
+        self.ds['lessons']['blank|lun|2'] = dict(classes=[], activities=['PE'], site='succursale')
+        self.ds['lessons']['co|lun|2'] = dict(classes=[], activities=['ALF'], site=None)
+        report = self.report('centrale')
+        slots = [slot for teacher in report['potDetails'] for slot in teacher['slots']]
+        self.assertEqual(len(slots), 3)
+        self.assertEqual(sum(slot['available'] for slot in slots), 2)
+        self.assertEqual(sum(slot['site'] == 'centrale' for slot in slots), report['pot']['total'])
+        self.assertTrue(any('/' in slot['type'] and not slot['available'] for slot in slots))
+        self.assertTrue(any(slot['site'] is None for slot in slots))
+
+    def test_teacher_with_pot_and_alf_keeps_both_types(self):
+        self.ds['lessons']['pot|mar|2'] = dict(classes=[], activities=['ALF'], site='centrale')
+        slots = next(t['slots'] for t in self.report()['potDetails'] if t['id'] == 'pot')
+        self.assertEqual({slot['type'] for slot in slots}, {'POT', 'POT/ALF'})
+
     def test_utc_uts_and_sos_are_never_disposable(self):
         # Fixture already schedules 'utc' with U.T.C at centrale on Monday 2nd hour.
         self.ds['lessons']['blank|lun|2'] = dict(classes=[], activities=['UTS'], site='succursale')
@@ -132,6 +163,23 @@ class AvailabilityTest(unittest.TestCase):
 
 
 class AvailabilityApiTest(unittest.TestCase):
+    def test_target_validation_persistence_and_archive(self):
+        from backend import auth
+        with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', {'BACKUP_ON_STARTUP': 'false'}):
+            client = TestClient(create_app(Path(tmp) / 'test.sqlite'))
+            client.post('/api/timetable', json=fixture()).raise_for_status()
+            self.assertEqual(auth.policy('/api/pot-settings', 'POST'), 'admin')
+            self.assertEqual(client.get('/api/pot-settings').json()['target'], 40)
+            for value in (-1, 101, True, '40'):
+                self.assertEqual(client.post('/api/pot-settings', json={'target': value}).status_code, 422)
+            client.post('/api/pot-settings', json={'target': 45.5}).raise_for_status()
+            self.assertEqual(client.get('/api/stats/availability').json()['pot']['reference'], 45.5)
+            archive = client.get('/api/export').json()
+            self.assertEqual(archive['potTarget'], 45.5)
+            client.post('/api/pot-settings', json={'target': 30}).raise_for_status()
+            client.post('/api/import', json=archive).raise_for_status()
+            self.assertEqual(client.get('/api/pot-settings').json()['target'], 45.5)
+
     def test_read_only_dates_validation_and_names(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', {'BACKUP_ON_STARTUP': 'false'}):
             path = Path(tmp) / 'test.sqlite'

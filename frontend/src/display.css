@@ -170,3 +170,17 @@ body:has(.display-board-table) { overflow: auto; }
   .display-board-table .display-phone strong, .display-board-table .display-phone a { display: none; }
   .display-board-table .display-phone svg { width: 64px; height: 64px; }
 }
+
+.display-toolbar { display: flex; align-items: end; gap: 20px; }
+.display-view-switch { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.display-view-switch button { min-height: 42px; padding: 8px 18px; border: 0; background: var(--pan); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.display-view-switch button + button { border-left: 1px solid var(--line); }
+.display-view-switch button[aria-pressed="true"] { background: var(--acc); color: var(--on); }
+.display-view-switch button:focus-visible, .display-search input:focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; position: relative; z-index: 1; }
+.display-search { display: grid; gap: 4px; color: var(--mute); font-size: 13px; }
+.display-search input { width: min(360px, 100%); min-height: 42px; border-radius: 6px; color: var(--ink); font-size: 16px; }
+@media (max-width: 600px) {
+  .display-toolbar { margin: 0 16px; align-items: stretch; flex-wrap: wrap; gap: 10px; }
+  .display-toolbar .display-search { margin: 0; flex: 1 1 180px; }
+  .display-view-switch { align-self: end; }
+}

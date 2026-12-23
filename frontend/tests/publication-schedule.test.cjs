@@ -47,3 +47,24 @@ test('schedule saves, disables and keeps the saved time after a failure', async 
   assert.equal(calls.at(-1).time, '');
   assert.ok(c.render(props).some(n => n.props?.role === 'status' && n.props.children === 'Pubblicazione automatica disattivata.'));
 });
+
+
+test('display default can be saved and retried after an error', async () => {
+  const c = component('src/PublicationSchedule.tsx'); let fail = true; const calls = [];
+  const api = async (url, body) => {
+    calls.push({ url, body });
+    if (url === 'publication/schedule') return { time: '' };
+    if (!body) return { defaultMode: 'righe' };
+    if (fail) throw Error('Save failed');
+    return body;
+  };
+  const props = { api }; c.render(props); c.start(); await settle();
+  const select = () => c.render(props).find(n => n.type === 'select');
+  const save = () => c.render(props).find(n => n.type === 'button' && n.props.children === 'Salva vista');
+  select().props.onChange({ target: { value: 'tabella' } });
+  await save().props.onClick(); await settle();
+  assert.equal(save().props.disabled, false);
+  fail = false; await save().props.onClick(); await settle();
+  assert.equal(calls.at(-1).body.defaultMode, 'tabella');
+  assert.equal(save().props.disabled, true);
+});

@@ -145,6 +145,7 @@ class AuthenticationTest(unittest.TestCase):
         token = self.central.get('/api/day/' + DAY).json()['concurrency']['records'][ref]
         for field in ('accepted', 'communicated'):
             self.assertEqual(self.post(self.succ, 'assignments', dict(day=DAY, key=body['key'], expected={ref: token}, **{field: True})).status_code, 403)
+        self.assertEqual(self.post(self.succ, 'assignments', dict(day=DAY, key=body['key'], refused=True, expected={ref: token})).status_code, 403)
 
     def test_succursale_assignment_and_cross_campus_move(self):
         self.entry(self.central,'absent').raise_for_status()

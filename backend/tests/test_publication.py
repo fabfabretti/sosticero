@@ -202,6 +202,19 @@ class PublicationApiTest(unittest.TestCase):
         self.assertEqual(self.branch.get('/api/publication/schedule').json(), {'time': '07:30'})
         self.assertEqual(self.central.post('/api/publication/schedule', json={'time': ''}).json(), {'time': ''})
 
+    def test_display_default_requires_admin_and_valid_mode(self):
+        self.assertEqual(self.central.get('/api/display/settings').json(), {'defaultMode': 'righe'})
+        self.assertEqual(self.branch.post('/api/display/settings', json={'defaultMode': 'tabella'}).status_code, 403)
+        for data in ({}, {'defaultMode': 'other'}, {'defaultMode': []}, {'defaultMode': 'righe', 'extra': True}):
+            self.assertEqual(self.central.post('/api/display/settings', json=data).status_code, 422)
+        self.assertEqual(self.central.post('/api/display/settings', json={'defaultMode': 'tabella'}).json(), {'defaultMode': 'tabella'})
+        store = Store(str(Path(self.temp.name) / 'app.sqlite'))
+        with store.connect() as db:
+            store.write(db, 'dataset', normalize_dataset(fixture()))
+            store.write(db, 'state', copy.deepcopy(EMPTY))
+        self.assertEqual(self.app.state.publisher.capture(DAY, 'centrale')['defaultMode'], 'tabella')
+        self.assertEqual(self.anonymous.get('/api/display?campus=centrale').json()['defaultMode'], 'tabella')
+
     def test_capture_matches_live_projection_and_never_reads_other_campus_for_publish(self):
         ds=normalize_dataset(fixture()); state=copy.deepcopy(EMPTY)
         state['abs'][DAY]={'absent':[2]}
