@@ -164,6 +164,7 @@ function app(localStorage = { getItem: () => null, setItem() {} }, confirm = () 
       if (id === './PaidActions') return { PaidActions: 'paid-actions' };
       if (id === './RecoveryActions') return { RecoveryActions: 'recovery-actions' };
       if (id === './RecoverySettings') return { RecoverySettings: 'recovery-settings' };
+      if (id === './PotSettings') return { PotSettings: 'pot-settings' };
       if (id === './permessiPdf') return { generatePermessiPdf: () => ({ save() {} }) };
       if (id === './timetables') return timetables;
       if (id === 'react-router') return router;
