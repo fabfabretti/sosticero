@@ -153,6 +153,8 @@ body:has(.display-board-table) { overflow: auto; }
 .display-board-table .display-lower { flex: none; }
 .display-board-table .display-bottom { flex: none; }
 .display-board-table .display-daily-table tbody th { text-align: center; background: var(--pan); }
+.display-board .display-daily-table tbody tr:has(> th[scope="rowgroup"]) > :is(th, td) { border-top: 3px solid var(--ink); }
+.display-board .display-daily-table tr.display-row-new > th[scope="rowgroup"] { background: var(--pan); }
 .display-availability { margin: 24px 0; }
 .display-availability h2 { font-size: 19px; margin: 0 0 10px; }
 .display-board .display-availability table { table-layout: auto; }
@@ -162,13 +164,7 @@ body:has(.display-board-table) { overflow: auto; }
   .display-board-table { position: fixed; padding: 0 0 8px; }
   .display-board-table .display-area { overflow: auto; }
   .display-board-table .display-mobile-note { display: none; }
-  .display-board-table .display-lower { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: 6px; }
-  .display-board-table .display-signature-reminder { padding-bottom: 6px; }
-  .display-board-table .display-signature-reminder > strong { margin-bottom: 4px; }
-  .display-board-table .display-note-body { display: none; }
-  .display-board-table .display-phone { padding: 4px; }
-  .display-board-table .display-phone strong, .display-board-table .display-phone a { display: none; }
-  .display-board-table .display-phone svg { width: 64px; height: 64px; }
+  .display-board-table .display-lower, .display-board-table .display-mobile-sticky > strong { display: none; }
 }
 
 .display-toolbar { display: flex; align-items: end; gap: 20px; }
