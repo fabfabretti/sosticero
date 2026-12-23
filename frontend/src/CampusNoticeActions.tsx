@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { ConfirmationActions } from "./ConfirmationActions";
 import type { CampusNotice } from "./types";
 
 export function campusNoticeMessage(notice: CampusNotice, signature: string, recipientName: string): string {
@@ -26,24 +26,10 @@ export function CampusNoticeActions({ notice, signature, recipientName, busy, ca
   onRefuse: () => void;
   onToggle: (field: "communicated" | "accepted") => void;
 }) {
-  const [feedback, setFeedback] = useState("");
-  async function copy() {
-    try { await navigator.clipboard.writeText(campusNoticeMessage(notice, signature, recipientName)); setFeedback("Copiato"); }
-    catch { setFeedback("Copia non riuscita: accesso agli appunti non disponibile o negato."); }
-  }
   const label = notice.rows.map(r => `${r.h}ª ora`).join(", ");
-  return <span className="recovery-actions"><span className="opt communicated">
-    {([["communicated", "Comunicato"], ["accepted", "Accettata"]] as const).map(([field, text]) => <button key={field} type="button"
-      className={notice[field] ? "on" : ""} aria-pressed={notice[field]} disabled={busy || !canAssign}
-      title={!canAssign ? `Assegnazione riservata alla sede ${notice.destination}` : undefined}
-      aria-label={`${text} cambio sede disposizione, ${label}`} onClick={() => { if (!busy && canAssign) onToggle(field); }}>
-      {notice[field] && <span aria-hidden="true">✓ </span>}{text}
-    </button>)}
-    <button type="button" aria-label={`Copia comunicazione cambio sede disposizione, ${label}`} title="Copia comunicazione cambio sede disposizione" onClick={() => void copy()}>
-      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2" fill="none" stroke="currentColor" strokeWidth="1.6"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3" fill="none" stroke="currentColor" strokeWidth="1.6"/></svg>
-    </button>
-    <button type="button" className="refuse" disabled={busy || !canAssign}
-      title={!canAssign ? `Assegnazione riservata alla sede ${notice.destination}` : `Registra il rifiuto e libera tutte le ore del cambio sede: ${label}`}
-      aria-label={`Rifiutata intera comunicazione cambio sede, ${label}`} onClick={() => { if (!busy && canAssign) onRefuse(); }}>Rifiutata (tutte le ore)</button>
-  </span><small role="status">{feedback}</small></span>;
+  return <ConfirmationActions communicated={notice.communicated} accepted={notice.accepted} busy={busy} canAssign={canAssign}
+    reason={`Assegnazione riservata alla sede ${notice.destination}`} label={`cambio sede disposizione, ${label}`}
+    copyLabel="Copia comunicazione" message={campusNoticeMessage(notice, signature, recipientName)}
+    refusalLabel={`Rifiutata intera comunicazione cambio sede, ${label}`} refusalTitle={`Registra il rifiuto e libera tutte le ore del cambio sede: ${label}`} refusalText="Rifiutata (tutte le ore)"
+    onCommunicate={() => onToggle("communicated")} onAccept={() => onToggle("accepted")} onRefuse={onRefuse} />;
 }

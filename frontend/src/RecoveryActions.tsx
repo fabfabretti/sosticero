@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { ConfirmationActions } from "./ConfirmationActions";
 import type { Assignment, Row } from "./types";
 
 export type RecoveryRequest = { date: string; periods: number[] } | { date: null };
@@ -26,43 +26,11 @@ export function RecoveryActions({ day, row, recipientName, signature, assignment
   day: string; row: Row; recipientName: string; signature: string; assignment: Assignment; permit?: RecoveryRequest;
   busy: boolean; canAssign: boolean; onRefuse: () => void; onAccept: () => void; onCommunicate: () => void;
 }) {
-  const [feedback, setFeedback] = useState("");
-  const reason = `Assegnazione riservata alla sede ${row.sede || "non indicata"}`;
-  const missing = "Permesso collegato non disponibile: impossibile copiare il messaggio.";
-  async function copy() {
-    setFeedback("");
-    if (!permit) { setFeedback(missing); return; }
-    try {
-      await navigator.clipboard.writeText(recoveryMessage(day, row, permit, recipientName, signature));
-      setFeedback("Copiato");
-    } catch {
-      setFeedback("Copia non riuscita: accesso agli appunti non disponibile o negato.");
-    }
-  }
-  return <span className="recovery-actions">
-    <span className="opt communicated">
-      <button type="button" className={assignment.communicated ? "on" : ""} aria-pressed={assignment.communicated === true}
-        disabled={busy || !canAssign} title={!canAssign ? reason : undefined}
-        aria-label={`Comunicato ${row.label || row.c}, ${row.h}ª ora${!canAssign ? `. ${reason}` : ""}`}
-        onClick={() => { if (!busy && canAssign) onCommunicate(); }}>
-        {assignment.communicated && <span aria-hidden="true">✓ </span>}Comunicato
-      </button>
-      <button type="button" className={assignment.accepted ? "on" : ""} aria-pressed={assignment.accepted === true}
-        disabled={busy || !canAssign} title={!canAssign ? reason : undefined}
-        aria-label={`Accettata ${row.label || row.c}, ${row.h}ª ora${!canAssign ? `. ${reason}` : ""}`}
-        onClick={() => { if (!busy && canAssign) onAccept(); }}>
-        {assignment.accepted && <span aria-hidden="true">✓ </span>}Accettata
-      </button>
-      {assignment.t === "RP" && <button type="button" aria-label={`Copia richiesta recupero permesso ${row.label || row.c}, ${row.h}ª ora`}
-        title={permit ? "Copia richiesta recupero permesso" : missing} disabled={!permit}
-        aria-describedby={!permit ? `recovery-${row.k}` : undefined} onClick={() => void copy()}>
-        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2" fill="none" stroke="currentColor" strokeWidth="1.6"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3" fill="none" stroke="currentColor" strokeWidth="1.6"/></svg>
-      </button>}
-
-      <button type="button" className="refuse" disabled={busy || !canAssign}
-        title={!canAssign ? `Assegnazione riservata alla sede ${row.sede || "non indicata"}` : "Registra il rifiuto e libera la supplenza"}
-        aria-label={`Rifiutata ${row.label || row.c}, ${row.h}ª ora`} onClick={() => { if (!busy && canAssign) onRefuse(); }}>Rifiutata</button>
-    </span>
-    {assignment.t === "RP" && <small id={`recovery-${row.k}`} role="status">{!permit ? missing : feedback}</small>}
-  </span>;
+  const recovery = assignment.t === "RP";
+  return <ConfirmationActions communicated={assignment.communicated} accepted={assignment.accepted} busy={busy} canAssign={canAssign}
+    reason={`Assegnazione riservata alla sede ${row.sede || "non indicata"}`} label={`${row.label || row.c}, ${row.h}ª ora`}
+    copyLabel={recovery ? "Copia richiesta recupero permesso" : undefined} statusId={`recovery-${row.k}`}
+    missing={recovery && !permit ? "Permesso collegato non disponibile: impossibile copiare il messaggio." : undefined}
+    message={permit && recovery ? recoveryMessage(day, row, permit, recipientName, signature) : undefined}
+    onCommunicate={onCommunicate} onAccept={onAccept} onRefuse={onRefuse} />;
 }

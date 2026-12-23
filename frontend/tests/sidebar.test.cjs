@@ -1565,6 +1565,8 @@ test('saved occupied assignments expose confirmation controls', async () => {
   control.props.onAccept();
   const body = JSON.parse(a.requests.shift().options.body);
   assert.equal(body.accepted, true);
+  control.props.onRefuse();
+  assert.equal(JSON.parse(a.requests.shift().options.body).refused, true);
 });
 
 test('refusal sends preconditions and leaves history visible after release and replacement', async () => {

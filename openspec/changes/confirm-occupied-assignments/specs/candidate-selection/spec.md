@@ -14,6 +14,10 @@ Exceptional occupied teacher assignments SHALL expose independent Comunicato and
 - **WHEN** a user without permission for the assignment's campus attempts to change a status
 - **THEN** the request is rejected without changing the assignment
 
+#### Scenario: Occupied teacher declines
+- **WHEN** an authorized user records Rifiutata on an exceptional occupied assignment
+- **THEN** the assignment is removed and the teacher is recorded in the row's refusal history
+
 #### Scenario: Existing workflows remain intact
 - **WHEN** an assignment is paid, a permit recovery, or subject to a campus-change notice
 - **THEN** its existing confirmation behavior remains available without duplicate controls

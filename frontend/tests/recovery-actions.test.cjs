@@ -6,13 +6,15 @@ const ts = require('typescript');
 
 function component(clipboard) {
   let feedback = '';
-  const exports = {}, jsx = (type, props) => ({ type, props });
+  const exports = {}, shared = {}, jsx = (type, props) => typeof type === 'function' ? type(props) : ({ type, props });
+  const imports = id => id === 'react' ? { useState: () => [feedback, v => { feedback = v; }] } : id === 'react/jsx-runtime' ? { jsx, jsxs: jsx } : id === './ConfirmationActions' ? shared : (() => { throw Error(id); })();
+  runInNewContext(ts.transpileModule(readFileSync('src/ConfirmationActions.tsx', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: shared, navigator: { clipboard }, require: imports });
   runInNewContext(ts.transpileModule(readFileSync('src/RecoveryActions.tsx', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports, navigator: { clipboard }, require(id) {
-    if (id === 'react') return { useState: () => [feedback, v => { feedback = v; }] };
-    if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx };
-    throw Error(id);
+    return imports(id);
   } });
   return { ...exports, render(props) {
     const nodes = [];

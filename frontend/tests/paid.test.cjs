@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { runInNewContext } = require('node:vm');
 const ts = require('typescript');
-const jsx = (type, props) => ({ type, props });
+const jsx = (type, props) => typeof type === 'function' ? type(props) : ({ type, props });
 function flatten(tree) {
   const result = [];
   function walk(n) { if (Array.isArray(n)) return n.forEach(walk); if (!n || typeof n !== 'object') return; result.push(n); walk(n.props?.children); }
@@ -12,7 +12,7 @@ function flatten(tree) {
 function load(file, imports, globals = {}) {
   const exports = {};
   runInNewContext(ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText,
-    { exports, require: id => imports[id] || {}, URLSearchParams, ...globals });
+    { exports, require: id => id === './ConfirmationActions' ? load('src/ConfirmationActions.tsx', imports, globals) : imports[id] || {}, URLSearchParams, ...globals });
   return exports;
 }
 const row = { h: 3, c: '1A', aula: '12', sede: 'centrale' };
@@ -20,11 +20,12 @@ const row = { h: 3, c: '1A', aula: '12', sede: 'centrale' };
 test('occupied request mentions a known activity and copying leaves statuses alone', async () => {
   let feedback = '', changes = 0; const copied = [];
   const mod = load('src/PaidActions.tsx', { react: { useState: () => [feedback, value => { feedback = value; }] }, 'react/jsx-runtime': { jsx, jsxs: jsx } }, { navigator: { clipboard: { writeText: async value => copied.push(value) } } });
-  const props = { day: '2026-12-23', row, recipientName: 'Luca Bianchi', signature: 'Maria Rossi', assignment: { v: 't', t: 'POT', exceptional: true }, occupied: true, activity: 'POT', busy: false, canAssign: true, onNotify: () => changes++, onAccept: () => changes++ };
+  const props = { day: '2026-12-23', row, recipientName: 'Luca Bianchi', signature: 'Maria Rossi', assignment: { v: 't', t: 'POT', exceptional: true }, occupied: true, activity: 'POT', busy: false, canAssign: true, onNotify: () => changes++, onAccept: () => changes++, onRefuse: () => changes++ };
   const buttons = flatten(mod.PaidActions(props)).filter(n => n.type === 'button');
-  assert.equal(buttons.length, 3);
+  assert.equal(buttons.length, 4);
   buttons[2].props.onClick(); await new Promise(resolve => setImmediate(resolve));
   assert.match(copied[0], /impegnato\/a in POT/); assert.equal(changes, 0); assert.equal(feedback, 'Copiato');
+  buttons[3].props.onClick(); assert.equal(changes, 1);
   assert.doesNotMatch(mod.paidMessage(props.day, { ...row, aula: null, sede: null }, props.recipientName, props.signature, true), /impegnato/);
   assert.match(mod.paidMessage(props.day, { ...row, aula: null, sede: null }, props.recipientName, props.signature, true), /aula da verificare, sede da verificare/);
 });

@@ -3,9 +3,9 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {runInNewContext}=require('node:vm');
 const ts=require('typescript');
-const jsx=(type,props)=>({type,props});
+const jsx=(type,props)=>typeof type==='function'?type(props):({type,props});
 function flatten(n){return Array.isArray(n)?n.flatMap(flatten):n&&typeof n==='object'?[n,...flatten(n.props?.children)]:[];}
-function load(file,globals){const exports={};runInNewContext(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText,{exports,...globals});return exports;}
+function load(file,globals){const exports={};const require=id=>id==='./ConfirmationActions'?load('src/ConfirmationActions.tsx',globals):globals.require?.(id);runInNewContext(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText,{...globals,exports,require});return exports;}
 const notice={day:'2026-11-12',origin:'centrale',destination:'succursale',communicated:false,accepted:true,rows:[{h:4,c:'3B',aula:null},{h:3,c:'2A',aula:'12'}]};
 test('notice orders hours, signs with current user and includes reminder',()=>{
  const {campusNoticeMessage}=load('src/CampusNoticeActions.tsx',{require:()=>({})});
