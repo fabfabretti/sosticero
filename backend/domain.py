@@ -115,6 +115,11 @@ def lesson(ds, teacher, day, hour):
     return ds['lessons'].get(f'{teacher}|{DAYS[date.fromisoformat(day).weekday()]}|{hour}')
 
 
+def school_closed(state, day, site, hour):
+    closed = state.get('closures', {}).get(day, {})
+    return hour in closed.get(site, []) if site in SITES else all(hour in closed.get(s, []) for s in SITES)
+
+
 def class_out(state, day, cls, hour, exclude=''):
     return hour in state['cf'].get(day, {}).get(cls, []) or any(
         k != exclude and (a['c'] == cls or cls in a.get('groups', [])) and int(k.split('|')[1]) == hour and a['v'] in ('ENTRA', 'ESCE')
@@ -135,7 +140,21 @@ def absences(state, day, ds=None):
     permits = state.get('permessi', {}).get(day, {})
     from .appointments import derived
     continuous = derived(ds, day) if ds else {}
-    return {i: sorted(set(manual.get(i, []) + permits.get(i, []) + continuous.get(i, [])))
+    closed = state.get('closures', {}).get(day, {})
+    def open_hour(i, h):
+        if not ds or not closed:
+            return True
+        value = lesson(ds, i, day, h)
+        site = value.get('site') if value else None
+        context = state.get('closureContexts', {}).get(day, {}).get(f'{i}|{h}')
+        if context:
+            site = context.get('site')
+        if site not in SITES:
+            from . import student_groups
+            group = student_groups.at(ds, i, day, h)
+            site = group.get('site') if group else None
+        return not school_closed(state, day, site, h)
+    return {i: sorted(h for h in set(manual.get(i, []) + permits.get(i, []) + continuous.get(i, [])) if open_hour(i, h))
             for i in manual.keys() | permits.keys() | continuous.keys()
             if not ds or not ds['teachers'].get(i, {}).get('coveredBy')}
 
@@ -248,9 +267,21 @@ def rows(ds, state, day):
         result.append(row)
     for group in student_groups.reviews(ds, state, day, absent):
         c = student_groups.row_class(group)
+        source_teachers = []
+        for source in group['sources']:
+            cls = source['class']
+            teachers = [i for i, t in ds['teachers'].items()
+                        if i != group['teacher'] and not (t.get('retired') or t.get('unavailable'))
+                        and group['hour'] not in absent.get(i, [])
+                        and not student_groups.at(ds, i, day, group['hour'])
+                        and not any(a['v'] == i and k.split('|')[1] == str(group['hour']) for k, a in saved_rows.items())
+                        and (scheduled := lesson(ds, i, day, group['hour']))
+                        and not class_commitment(scheduled, ds.get('_hourTypes'))
+                        and cls in scheduled.get('classes', [])]
+            source_teachers.append(dict(cls=cls, teachers=sorted(teachers), classOut=group['hour'] in state['cf'].get(day, {}).get(cls, [])))
         result.append(dict(id=group['teacher'], ids=[group['teacher']], h=group['hour'], c=c,
                            k=f"{group['teacher']}|{group['hour']}|{c}", aula=group['room'],
-                           sede=group['site'], label=student_groups.label(group)))
+                           sede=group['site'], label=student_groups.label(group), sourceTeachers=source_teachers))
     return sorted(result, key=lambda r: (r['h'], r['c'], ds['teachers'][r['id']]['name']))
 
 
@@ -269,6 +300,8 @@ def rank_candidate(candidate, row):
     if ty in ('C', 'CG'):
         return CandidateTier.COMPRESENZA
     if ty == 'SPECIAL':
+        return CandidateTier.ENTRY_EXIT
+    if ty == 'KEEP_CLASS':
         return CandidateTier.ENTRY_EXIT
     if ty in ('D', 'DIS'):
         if not candidate.get('loc') or not row['sede']:
@@ -543,6 +576,8 @@ def candidates(ds, state, day, row, policies=None, selected=None, saved=False):
         result.append(dict(id='DIR', name='Dirigente', ty='DIR', loc='centrale', why='', tag='Opzione manuale, da verificare'))
     if selected in (None, 'UNCOVERED'):
         result.append(dict(id='UNCOVERED', name='Scoperta', ty='UNCOVERED', loc=None, why='', tag='Emergenza: nessun supplente trovato'))
+    if selected in (None, 'KEEP_CLASS') and 'sourceTeachers' in row:
+        result.append(dict(id='KEEP_CLASS', name='Mantieni gli studenti nella classe', ty='KEEP_CLASS', typeLabel='Studenti nella classe', loc=None, why='', tag='Verifica e avvisa i docenti delle classi'))
     if selected in (None, 'ENTRA', 'ESCE') and row.get('participants'):
         for cid in ('ENTRA', 'ESCE'):
             if selected not in (None, cid):
@@ -601,7 +636,7 @@ def manual_candidates(ds, state, day, row):
 def validate_assignment(ds, state, day, key, value, policies=None, exceptional=False, saved=False, category=None, daily_rows=None):
     from .receptions import at
     old = state['asg'].get(day, {}).get(key)
-    manual = category in ('MANUAL', 'MANUAL_PAID') or saved and old and (old.get('t') == 'MANUAL' or old.get('manualPaid') is True) and old['v'] == value
+    manual = category in ('MANUAL', 'MANUAL_PAID', 'MANUAL_ADVANCE') or saved and old and (old.get('t') == 'MANUAL' or old.get('manualPaid') is True) and old['v'] == value
     if manual:
         row = daily_rows.get(key) if daily_rows is not None else next((r for r in rows(ds, state, day) if r['k'] == key), None)
         if not row or value not in ds['teachers']:
@@ -612,7 +647,7 @@ def validate_assignment(ds, state, day, key, value, policies=None, exceptional=F
             raise ValueError('Docente non attivo: assenza prolungata o cattedra coperta.')
         if saved and old and old.get('manualPaid') is True:
             return dict(old)
-        return dict(v=value, t='PAID' if category == 'MANUAL_PAID' else 'MANUAL', c=row['c'], exceptional=True, **({'manualPaid': True} if category == 'MANUAL_PAID' else {}), **({'note': old['note']} if saved and old and old.get('note') else {}))
+        return dict(v=value, t='PAID' if category == 'MANUAL_PAID' else 'MANUAL', c=row['c'], exceptional=True, **({'manualPaid': True} if category == 'MANUAL_PAID' else {}), **({'manualAdvance': True} if category == 'MANUAL_ADVANCE' or saved and old and old.get('manualAdvance') is True else {}), **({'note': old['note']} if saved and old and old.get('note') else {}))
     if value in ds['teachers'] and int(key.split('|')[1]) in absences(state, day, ds).get(value, []):
         raise ValueError('Assente')
     row = daily_rows.get(key) if daily_rows is not None else next((r for r in rows(ds, state, day) if r['k'] == key), None)
@@ -678,7 +713,7 @@ def auto_availability(ds, state, day):
         hours = {}
         for h in HOURS:
             l = lesson(ds, i, day, h)
-            if student_groups.at(ds, i, day, h) or not l or l.get('disabled') or not l['classes'] or h in absences(state, day, ds).get(i, []):
+            if student_groups.at(ds, i, day, h) or not l or l.get('disabled') or not l['classes'] or school_closed(state, day, l.get('site'), h) or h in absences(state, day, ds).get(i, []):
                 continue
             if lesson_out(ds, state, day, i, h, l):
                 reasons = []

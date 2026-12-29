@@ -174,7 +174,7 @@ export function AbsenceInbox({ api }: { api: Api }) {
     } catch (e) { try { await refresh(); } catch { /* Recovery is exposed by the loading region. */ } setError(String(e)); }
     finally { setBusy(undefined); }
   };
-  return <main className="ui-page inbox-page">
+  return <main className="ui-page ui-content-page inbox-page">
     <div className="inbox-heading"><div><h1>Inbox</h1><p className="sub">Comunicazioni di assenza da Google Forms</p></div><div className="inbox-actions"><button className={!history ? "ui-button on" : "ui-button"} aria-pressed={!history} disabled={!!busy} onClick={() => setHistory(false)}>Da esaminare</button><button className={history ? "ui-button on" : "ui-button"} aria-pressed={history} disabled={!!busy} onClick={() => { setPage(1); setHistory(true); }}>Cronologia</button></div></div>
     <p className="sub">Ultima sincronizzazione: {timestamp(status.lastSuccess)} · {!status.configured ? <Link to="/settings">Configura Google Sheets</Link> : "Controllo automatico ogni 30 secondi"}</p>
     {status.error && <p className="ui-notice ui-notice-error" role="status">{status.error}</p>}

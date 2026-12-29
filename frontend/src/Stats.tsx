@@ -157,7 +157,7 @@ export function Stats() {
       </section>
     </aside>
     <main className={"stats-page" + (preview ? " stats-print-preview" : "")}>
-      {preview && <div className="stats-preview-actions"><strong>Anteprima report</strong><button disabled={!printReady} onClick={() => { if (printReady) window.print(); }}>Stampa</button><button onClick={() => setPreview(false)}>Torna alle statistiche</button></div>}
+      {preview && <div className="stats-preview-actions"><strong>Anteprima report</strong><button disabled={!printReady} onClick={() => { if (printReady) window.print(); }}>Stampa / PDF</button><button onClick={() => setPreview(false)}>Torna alle statistiche</button></div>}
       <header className="stats-report-header"><div className="stats-report-brand"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="7" cy="14" r="3.3" /><circle cx="17" cy="14" r="3.3" /><path d="M10.3 13.5a2 2 0 0 1 3.4 0" /><path d="M3.7 12.6 5.2 9.2" /><path d="M20.3 12.6 18.8 9.2" /></g></svg><strong>Sosticero</strong></div><div className="stats-report-meta"><span>sviluppato da Agentic Fabs</span><time dateTime={reportTime.toISOString()}>Generato il {new Intl.DateTimeFormat("it-IT", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Rome" }).format(reportTime)}</time></div></header>
       <div className="stats-heading"><h1>Statistiche</h1><div className="stats-actions">{activeTab === "trends" && <button onClick={download} disabled={!ready || !data?.days}>Esporta CSV</button>}<button onClick={() => { if (printReady) { setReportTime(new Date()); setPreview(true); } }} disabled={!printReady}>Stampa report</button></div></div>
 

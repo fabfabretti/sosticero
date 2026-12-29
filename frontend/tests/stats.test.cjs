@@ -86,7 +86,7 @@ test('filter requests discard stale responses and custom ranges validate before 
   nodes = s.render();
   nodes.find(n => n.type === 'button' && n.props.children === 'Stampa report').props.onClick();
   nodes = s.render();
-  assert.ok(nodes.some(n => n.props.className === 'stats-preview-actions'));
+  assert.ok(nodes.some(n => n.props.className?.split(' ').includes('stats-preview-actions')));
   assert.ok(nodes.filter(n => n.type === 'details').every(n => n.props.open), 'print preview expands the numerical tables');
   nodes.find(n => n.type === 'button' && n.props.children === 'Torna alle statistiche').props.onClick();
   nodes = s.render();

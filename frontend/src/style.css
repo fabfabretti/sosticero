@@ -469,9 +469,9 @@ thead th {
 .stats-page { --stats-absence: var(--info); --stats-teachers: var(--warn); width: 100%; min-width: 0; max-width: 1200px; margin: 0 auto; padding: 24px 28px 48px; }
 .stats-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .stats-heading h1 { font-size: 24px; }
-.stats-actions { display: flex; gap: 12px; flex-wrap: wrap; }
-.stats-actions button { color: var(--ink); font-size: 13px; padding: 8px 0; text-decoration: underline; text-underline-offset: 3px; }
-.stats-actions button:disabled { opacity: .5; cursor: default; }
+.stats-actions { display: flex; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
+:is(.stats-actions, .stats-preview-actions) button { min-height: 44px; color: var(--ink); font-size: 13px; padding: 8px 0; text-decoration: underline; text-underline-offset: 3px; }
+:is(.stats-actions, .stats-preview-actions) button:disabled { opacity: .5; cursor: not-allowed; }
 .stats-scope { color: var(--mute); font-size: 13px; margin: 8px 0 16px; }
 .stats-cards { display: grid; grid-template-columns: 1.4fr repeat(2, minmax(0, 1fr)); gap: 0; margin: 0 0 14px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 12px 0; }
 .stats-card { min-width: 0; padding: 0 14px; border-left: 1px solid var(--line); }
@@ -515,7 +515,7 @@ thead th {
 .stats-heatmap td { font-weight: 600; }
 .type-uncovered { background: var(--soft); border: 1px solid var(--surface-2); }
 .stats-preview-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; padding: 12px; border: 1px solid var(--line); }
-.stats-preview-actions button { padding: 10px 14px; min-height: 44px; border: 1px solid var(--line); border-radius: 5px; }
+.stats-preview-actions strong { margin-right: auto; }
 .stats-preview-layout { display: block; }
 .stats-preview-layout .stats-controls { display: none; }
 .stats-print-preview { --bg: var(--paper); --pan: var(--paper); --ink: var(--paper-text); --mute: var(--paper-muted); --line: var(--paper-border); --acc: var(--paper-accent); --soft: var(--paper-soft); background: var(--paper); color: var(--paper-text); }
@@ -621,7 +621,7 @@ thead th {
 
 .stats-availability { border-top: 0; padding-top: 0; }
 .availability-date { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; }
-.availability-date input { min-height: 44px; padding: 6px 10px; color: var(--ink); background: var(--pan); border: 1px solid var(--line); border-radius: 5px; }
+.availability-date input { min-height: 44px; padding: var(--ui-control-padding); color: var(--ink); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--ui-radius); }
 .availability-switch { margin: 12px 0; }
 .availability-switch button { min-height: 44px; }
 .availability-ratio { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 24px; margin: 20px 0 8px; }
@@ -697,11 +697,24 @@ a { color: var(--text); }
 .administration-form .ui-field { display: grid; gap: 6px; }
 .administration-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .administration-check input { width: 18px; height: 18px; }
+.school-closures > section { margin-top: 24px; }
+.school-closure-form { display: grid; gap: var(--ui-gap); max-width: 620px; margin-top: 24px; }
+.school-closure-form h3, .school-closure-list h3 { margin: 0; }
+.school-closure-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.school-closure-options { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.school-closure-options label { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+.school-closure-list { margin-top: 32px; }
+.school-closure-list ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.school-closure-list li { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(100px, 1fr) auto; align-items: center; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--border-strong); }
+.school-closure-date, .school-closure-hours { display: grid; gap: 4px; }
+.school-closure-date span, .school-closure-hours span { color: var(--text-muted); }
 .author-name { overflow-wrap: anywhere; font-size: 12px; color: var(--text-muted); }
 @media (max-width: 760px) {
   .administration-layout { grid-template-columns: minmax(0, 1fr); }
   .administration-sidebar { border-right: 0; border-bottom: 1px solid var(--border-strong); padding: 8px 16px; }
   .administration-heading { align-items: flex-start; flex-wrap: wrap; }
+  .school-closure-list li { grid-template-columns: 1fr 1fr; }
+  .school-closure-list .ui-actions { grid-column: 1 / -1; }
 }
 
 .administration-sidebar nav { display: grid; gap: 8px; }

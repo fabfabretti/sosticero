@@ -167,6 +167,7 @@ function app(localStorage = { getItem: () => null, setItem() {} }, confirm = () 
       if (id === './RecoveryActions') return { RecoveryActions: 'recovery-actions' };
       if (id === './RecoverySettings') return { RecoverySettings: 'recovery-settings' };
       if (id === './PotSettings') return { PotSettings: 'pot-settings' };
+      if (id === './SchoolClosures') return { SchoolClosures: 'school-closures' };
       if (id === './permessiPdf') return { generatePermessiPdf: () => ({ save() {} }) };
       if (id === './timetables') return timetables;
       if (id === 'react-router') return router;
@@ -236,6 +237,18 @@ async function loaded(over = {}, campus, confirm = () => true) {
 }
 const slot = a => a.render().find(n => n.props?.className === 'fill ph');
 const drawer = a => a.render().find(n => n.type === 'drawer');
+
+test('substitution notes and warnings appear in the notes column', async () => {
+  const groupRow = { ...row, sourceTeachers: [{ cls: '4AC', teachers: ['teacher'], classOut: false }, { cls: '3DE', teachers: [], classOut: false }] };
+  const state = { ...data.state, asg: { [todayYmd]: { [row.k]: { v: 'KEEP_CLASS', t: 'KEEP_CLASS', c: row.c, note: 'Nota manuale' } } }, substitutionRefusals: { [todayYmd]: { [row.k]: [{ teacher: 'teacher', name: 'Rossi' }] } } };
+  const a = await loaded({ rows: [groupRow], state, dataset: { ...data.dataset, teachers: { teacher: { id: 'teacher', name: 'Rossi' } } }, issues: [{ key: row.k, message: 'Controllare' }] });
+  const nodes = a.render();
+  const notes = nodes.find(n => n.type === 'td' && n.props.className === 'assignment-notes');
+  const text = JSON.stringify(notes.props.children);
+  for (const value of ['Nota manuale', '4AC', 'Rossi', '3DE', 'Controllare', 'Ha già rifiutato']) assert.ok(text.includes(value), value);
+  assert.ok(nodes.some(n => n.type === 'th' && n.props.children === 'Note'));
+  assert.ok(!nodes.some(n => n.type === 'th' && n.props.children === 'Firma'));
+});
 
 test('sidebar removal requires confirmation', async () => {
   const state = { ...data.state, abs: { [todayYmd]: { a: [1, 2] } }, dis: { [todayYmd]: { b: [1] } }, cf: { [todayYmd]: { '1A': [1] } } };
@@ -569,15 +582,20 @@ test('credits footer shows only at the end of Settings', () => {
   assert.ok(!a.render().some(n => n.props?.className === 'credits'));
 });
 
+test('school management has its own administration route', () => {
+  const a = app(); a.go('/amministrazione/scuola');
+  assert.ok(a.render().some(n => n.type === 'school-closures'));
+});
+
 const permitData = {
   dataset: { teachers: { t: { id: 't', name: 'Contartase', role: 'curricolare' } }, hours: { t: { lun: [1,2,3,4,5] } }, sites: {}, lessons: Object.fromEntries([1,2,3,4,5].map(h => ['t|lun|' + h, { classes: h === 3 || h === 4 ? [] : ['1A'] }])) },
   permessi: {},
 };
-async function permitsLoaded(records = {}, confirm) {
+async function permitsLoaded(records = {}, confirm, extra = {}) {
   const a = app(undefined, confirm);
   a.go('/permessi'); a.render();
   assert.equal(a.requests[0].url, '/api/permessi');
-  a.requests.shift().resolve({ ...permitData, permessi: records });
+  a.requests.shift().resolve({ ...permitData, permessi: records, ...extra });
   await settle();
   a.render().find(n => n.type === 'button' && n.props.children === '+ Aggiungi permesso').props.onClick();
   return a;
@@ -587,6 +605,81 @@ const permitDay = a => a.render().find(n => n.props?.['aria-label'] === 'Data pe
 const permitHour = (a, h) => a.render().find(n => n.type === 'button' && n.props['aria-label'] === `Permesso ${h}ª ora`);
 const permitForm = a => a.render().find(n => n.type === 'form');
 const clickText = (a, text) => a.render().find(n => n.type === 'button' && n.props.children === text).props.onClick();
+
+test('permit register warns when its period falls on a closed campus', async () => {
+  const a = app(); a.go('/permessi'); a.render();
+  a.requests.shift().resolve({ ...permitData,
+    dataset: { ...permitData.dataset, periodSites: { t: { lun: { '2': 'centrale' } } } },
+    closures: { '2026-10-12': { centrale: [2] } }, closureSites: { '2026-10-12': { t: { '2': 'centrale' } } }, permessi: { '2026-10-12': { t: [2] } } });
+  await settle();
+  assert.ok(a.render().some(n => n.props?.['aria-label']?.includes('sede chiusa')));
+});
+
+test('permit entry warns for a closed campus', async () => {
+  const a = await permitsLoaded({}, undefined, {
+    dataset: { ...permitData.dataset, periodSites: { t: { lun: { '2': 'centrale' } } } },
+    closures: { '2026-10-12': { centrale: [2] } }, closureSites: { '2026-10-12': { t: { '2': 'centrale' } } },
+  });
+  permitTeacher(a).props.onChange({ target: { value: 'cont' } });
+  permitTeacher(a).props.onKeyDown({ key: 'Enter', preventDefault() {} });
+  permitDay(a).props.onChange({ target: { value: '12/10/2026' } });
+  permitHour(a, 2).props.onClick();
+  assert.ok(a.render().some(n => n.props?.['aria-label']?.includes('sede chiusa')));
+});
+
+test('advances appear last and group hours by teacher', async () => {
+  const advances = [
+    { teacher: 't', date: '2026-10-10', key: 'a|1|1A', h: 1 },
+    { teacher: 't', date: '2026-10-11', key: 'a|2|1A', h: 2 },
+    { teacher: 'other', date: '2026-10-10', key: 'a|3|1A', h: 3 },
+  ];
+  const a = await permitsLoaded({}, undefined, { advances, manualPermits: { t: { id: 'm', hours: 1, recovered: 0, remaining: 1, recoveries: [] } } });
+  a.render().find(n => n.props?.['aria-label'] === 'Chiudi inserimento').props.onClick();
+  const nodes = a.render();
+  assert.ok(nodes.findIndex(n => n.type === 'h2' && n.props.children === 'Anticipi permessi') > nodes.findIndex(n => n.type === 'h2' && n.props.children === 'Saldi manuali'));
+  const section = nodes.filter(n => n.type === 'section').find(n => Array.isArray(n.props.children) && n.props.children.some(c => c?.type === 'h2' && c.props.children === 'Anticipi permessi'));
+  const rows = []; (function walk(n) { if (Array.isArray(n)) return n.forEach(walk); if (!n || typeof n !== 'object') return; if (n.type === 'tr') rows.push(n); walk(n.props?.children); })(section);
+  assert.equal(rows.length, 3);
+  assert.ok(JSON.stringify(rows).includes('10/10/2026'));
+  assert.ok(JSON.stringify(rows).includes('11/10/2026'));
+  assert.equal(rows[1].props.children[1].props.children, 2);
+});
+
+test('permit optionally previews and applies available advances', async () => {
+  const a = await permitsLoaded({}, undefined, { advances: [{ teacher: 't', date: '2026-10-10', key: 'absent|2|1A', h: 2 }] });
+  permitTeacher(a).props.onChange({ target: { value: 'cont' } });
+  permitTeacher(a).props.onKeyDown({ key: 'Enter', preventDefault() {} });
+  permitDay(a).props.onChange({ target: { value: '12/10/2026' } });
+  permitHour(a, 2).props.onClick();
+  a.render().find(n => n.type === 'input' && n.props.type === 'number' && n.props.max === 1).props.onChange({ target: { value: '1' } });
+  assert.ok(a.render().some(n => n.type === 'li' && JSON.stringify(n.props.children).includes('10/10/2026')));
+  permitForm(a).props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(JSON.parse(a.requests.shift().options.body).advances, [{ date: '2026-10-10', key: 'absent|2|1A' }]);
+});
+
+test('future advances are identified as scheduled in the preview', async () => {
+  const a = await permitsLoaded({}, undefined, { advances: [{ teacher: 't', date: '2099-01-05', key: 'absent|2|1A', h: 2 }] });
+  permitTeacher(a).props.onChange({ target: { value: 'cont' } });
+  permitTeacher(a).props.onKeyDown({ key: 'Enter', preventDefault() {} });
+  permitDay(a).props.onChange({ target: { value: '12/01/2099' } });
+  permitHour(a, 2).props.onClick();
+  a.render().find(n => n.type === 'input' && n.props.type === 'number' && n.props.max === 1).props.onChange({ target: { value: '1' } });
+  assert.ok(a.render().some(n => n.type === 'li' && JSON.stringify(n.props.children).includes('programmata')));
+});
+
+test('editing a reconciled permit preserves its advance and exposes it in the report', async () => {
+  const advance = { date: '2026-10-10', key: 'absent|2|1A', h: 2 };
+  const a = await permitsLoaded({ '2026-10-12': { t: [2] } }, undefined, { recoveries: { '2026-10-12': { t: { id: 'p', deadline: '2026-12-12', remaining: 0, recovered: 1, expired: false, recoveries: [], advances: [advance] } } } });
+  a.render().find(n => n.props?.['aria-label'] === 'Chiudi inserimento').props.onClick();
+  assert.ok(a.render().some(n => n.type === 'li' && JSON.stringify(n.props.children).includes('Anticipo')));
+  clickText(a, 'Stampa report');
+  assert.ok(a.render().some(n => n.type === 'td' && String(n.props.children).includes('Anticipo · 10/10/2026')));
+  clickText(a, 'Torna a Permessi');
+  a.render().find(n => n.props?.['aria-label'] === 'Modifica permesso di Contartase').props.onClick();
+  assert.equal(a.render().find(n => n.type === 'input' && n.props.type === 'number' && n.props.max === 1).props.value, 1);
+  permitForm(a).props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(JSON.parse(a.requests.shift().options.body).advances, [{ date: advance.date, key: advance.key }]);
+});
 
 test('permit form warns about unscheduled periods and saves them within limit', async () => {
   const a = await permitsLoaded();
@@ -696,6 +789,14 @@ test('campus preference survives reopening and tolerates unavailable or invalid 
   const blocked = app({ getItem() { throw Error(); }, setItem() { throw Error(); } });
   clickText(blocked, 'Centrale');
   assert.equal(blocked.render().find(n => n.type === 'button' && n.props.children === 'Centrale').props['aria-pressed'], true);
+});
+
+test('substitution export follows the selected campus', async () => {
+  const a = await loaded();
+  for (const [label, expected] of [['Centrale', 'centrale'], ['Succursale', 'succursale'], ['Entrambe', 'both']]) {
+    clickText(a, label);
+    assert.equal(a.render().find(n => n.type === 'substitution-export').props.initialChoice, expected);
+  }
 });
 
 test('permit date headers toggle sorting, with missing request dates always last', async () => {
@@ -1068,15 +1169,25 @@ test('Backup retention previews the exact deletions before confirmation', async 
   const a = app(); a.go('/amministrazione/backup'); a.render();
   a.requests.find(request => request.url === '/api/backup-management').resolve({schedule:{frequency:'disabled',time:'18:00',weekday:0},status:{},targetGb:null,usage:null,retention:null});
   await settle(); let nodes = a.render();
+  const perDay = nodes.find(node => node.type === 'label' && Array.isArray(node.props.children) && node.props.children[0] === 'Backup per giorno');
+  perDay.props.children[1].props.onChange({target:{value:'2'}});
+  nodes = a.render();
   nodes.filter(node => node.type === 'form')[2].props.onSubmit({preventDefault(){}});
   const preview = a.requests.find(request => request.url === '/api/backups/retention/preview');
-  assert.deepEqual(JSON.parse(preview.options.body), {daily:7,weekly:4,monthly:12});
+  assert.deepEqual(JSON.parse(preview.options.body), {daily:7,weekly:4,monthly:12,perDay:2});
+  assert.equal(a.requests.filter(request => request.url === '/api/backups/retention').length, 0);
   preview.resolve({token:'preview-token',delete:[{filename:'supplenze-2026-01-01T10-00-00.sqlite',created_at:'2026-01-01T10:00:00',size:1024}]});
   await settle(); nodes = a.render();
   assert.ok(nodes.some(node => node.type === 'li' && JSON.stringify(node.props.children).includes('supplenze-2026-01-01')));
   nodes.find(node => node.type === 'button' && node.props.children === 'Conferma ed elimina').props.onClick();
   const apply = a.requests.find(request => request.url === '/api/backups/retention');
-  assert.deepEqual(JSON.parse(apply.options.body), {policy:{daily:7,weekly:4,monthly:12},token:'preview-token',confirm:true});
+  assert.deepEqual(JSON.parse(apply.options.body), {policy:{daily:7,weekly:4,monthly:12,perDay:2},token:'preview-token',confirm:true});
+  apply.resolve({deleted:1});
+  await settle();
+  a.requests.filter(request => request.url === '/api/backup-management').at(-1).resolve({schedule:{frequency:'disabled',time:'18:00',weekday:0},status:{},targetGb:null,usage:null,retention:{daily:7,weekly:4,monthly:12,perDay:2}});
+  await settle(); nodes = a.render();
+  assert.ok(nodes.some(node => node.props?.children === 'Conservazione salvata. Eliminati 1 backup.'));
+  assert.ok(!nodes.some(node => node.type === 'button' && node.props.children === 'Conferma ed elimina'));
 });
 
 test('Database backup deletion requires confirmation', async () => {

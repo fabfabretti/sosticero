@@ -114,7 +114,7 @@ test('Banca ore edits recurring slots and keeps notification controls out of its
 test('paid grid preserves the last weekday header and scopes overflow to the table', () => {
   const css=readFileSync('src/paid.css','utf8');
   assert.match(css,/\.paid-page thead th:last-child\s*\{\s*display: table-cell/);
-  assert.match(css,/\.paid-page\s*\{[^}]*width: 100%;[^}]*min-width: 0/);
+  assert.match(readFileSync('src/ui.css','utf8'),/\.ui-content-page\s*\{[^}]*width: 100%;[^}]*min-width: 0/);
   assert.ok(!css.includes('min-width: 650px'));
 });
 
@@ -150,14 +150,20 @@ test('paid refusal releases through its own guarded callback', () => {
 test('financial report filters assignments by sede and offers print and return', () => {
   let cursor=0, printed=0; const slots=[];
   const total={cost:1000,unpriced:0,budget:2000,remaining:1000,percent:50};
-  const report={dates:['2026-10-26','2026-10-27','2026-10-28','2026-10-29','2026-10-30'],teachers:{},declarations:{},cells:[],totals:{},concurrency:{records:{}},finance:{sites:{centrale:total,succursale:total},configured:['centrale','succursale'],overall:total,all:total},records:['centrale','succursale'].map((site,i)=>({date:'2026-10-28',key:String(i),teacher:String(i),name:site,hour:1,c:'1A',assignedBy:'centrale',paidContext:{site}}))};
+  const report={dates:['2026-10-26','2026-10-27','2026-10-28','2026-10-29','2026-10-30'],teachers:{},declarations:{},cells:[],totals:{},concurrency:{records:{}},finance:{sites:{centrale:total,succursale:total},configured:['centrale','succursale'],overall:total,all:total},records:['centrale','succursale'].map((site,i)=>({date:'2026-10-28',key:String(i),teacher:String(i),name:`Docente-${site}`,hour:1,c:'1A',assignedBy:'centrale',paidContext:{site}}))};
   const mod=load('src/PaidHours.tsx', {react:{useState(initial){const i=cursor++; if(!(i in slots)) slots[i]=initial; return [slots[i],v=>slots[i]=v];},useEffect(){},useRef(){return {current:null};}},'react/jsx-runtime':{jsx,jsxs:jsx},'./StatsCalendar':{todayInRome:()=> '2026-10-28'},'./attribution':{authorLabel:x=>x},'./useQuietRefresh':{useQuietRefresh(){if(!slots[1]) slots[1]=report;return {ready:true,loading:false,enter:async()=>{},refresh:async()=>{}};}}},{window:{print:()=>printed++}});
   const render=()=>{cursor=0;return flatten(mod.PaidHours({api:async()=>report}));};
-  let nodes=render(); nodes.find(n=>n.type==='button' && n.props.children==='Centrale').props.onClick(); nodes=render();
-  nodes.find(n=>n.type==='button' && n.props.children==='Stampa report').props.onClick(); nodes=render();
-  const table=nodes.find(n=>n.props.className==='paid-report-table'); assert.match(JSON.stringify(table),/centrale/); assert.doesNotMatch(JSON.stringify(table),/succursale/);
+  const rows=render().find(n=>n.props.className==='paid-print-actions').props.children;
+  assert.equal(rows.length,2); assert.equal(rows[0].props.children.props.children,'Genera PDF disponibilità');
+  assert.equal(rows[1].props.children.length,3);
+  for (const [label, expected, absent] of [['Stampa report Centrale','Docente-centrale','Docente-succursale'], ['Stampa report Succursale','Docente-succursale','Docente-centrale'], ['Stampa report Tutte le sedi','Docente-centrale',null]]) {
+    let nodes=render(); nodes.find(n=>n.type==='button' && n.props.children===label).props.onClick(); nodes=render();
+    const table=JSON.stringify(nodes.find(n=>n.props.className==='paid-report-table')); assert.ok(table.includes(expected));
+    if (absent) assert.ok(!table.includes(absent)); else assert.ok(table.includes('Docente-succursale'));
+    nodes.find(n=>n.type==='button' && n.props.children==='Torna a Banca ore').props.onClick();
+  }
+  let nodes=render(); nodes.find(n=>n.type==='button' && n.props.children==='Stampa report Centrale').props.onClick(); nodes=render();
   nodes.find(n=>n.type==='button' && n.props.children==='Stampa / PDF').props.onClick(); assert.equal(printed,1);
-  nodes.find(n=>n.type==='button' && n.props.children==='Torna a Banca ore').props.onClick(); assert.ok(render().some(n=>n.props.children==='Stampa report'));
 });
 
 test('budget summary preserves missing, zero, partial and combined qualifications', () => {

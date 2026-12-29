@@ -56,7 +56,7 @@ test('first grids are usable, complete search and PDF work before all batches mo
   assert.equal(tables(s).length,6);assert.ok(loader(s));assert.equal(s.timers.size,1);
   assert.equal(s.prepared.size,6,'only visible teachers have their card contents prepared');
   assert.equal(s.prepared.has('29'),false);
-  await s.nodes().find(n=>n.type==='button'&&n.props.children==='Scarica PDF completo').props.onClick();
+  await s.nodes().find(n=>n.type==='button'&&n.props.children==='Genera PDF completo').props.onClick();
   assert.equal(Object.keys(s.exports[0].teachers).length,30);
   search(s,'Teacher 29');assert.equal(tables(s).length,1);assert.equal(tables(s)[0].props['aria-label'],'Orario di Teacher 29');assert.equal(s.timers.size,0);
   assert.equal(s.prepared.has('29'),true);
@@ -73,7 +73,7 @@ test('drafts survive appends and obsolete date/filter/unmount work is cancelled'
   s.nodes().find(n=>n.props?.['aria-label']==='Modifica orario di Teacher 00').props.onClick();
   assert.ok(s.nodes().some(n=>n.props?.['aria-label']==='Orario di Teacher 00'));
   s.tick(); assert.equal(tables(s).length,12);
-  assert.equal(s.nodes().find(n=>n.type==='button'&&n.props.children==='Scarica PDF completo').props.disabled,true);
+  assert.equal(s.nodes().find(n=>n.type==='button'&&n.props.children==='Genera PDF completo').props.disabled,true);
   search(s,'Teacher 00');assert.equal(tables(s).length,1);assert.equal(s.timers.size,0);
   search(s,'');s.nodes();assert.equal(s.timers.size,1);
   s.defer();s.nodes().find(n=>n.type==='input'&&n.props.type==='date').props.onChange({target:{value:'2027-01-04'}});

@@ -15,6 +15,8 @@
   color: var(--ink);
   font: inherit;
 }
+.ui-content-page { width: 100%; min-width: 0; max-width: 1600px; margin-inline: auto; padding: var(--page-padding); }
+@media (max-width: 650px) { .ui-content-page { padding: 16px 12px; } }
 .ui-page h1, .ui-page .ui-title { margin: 0; font-size: 24px; }
 .ui-page h2 { margin: 0; font-size: 16px; color: var(--ink); font-weight: 600; line-height: 1.4; }
 .ui-page h3 { margin: 0; font-size: 15px; color: var(--ink); font-weight: 600; line-height: 1.4; }
@@ -22,6 +24,7 @@
 .ui-page .sub { color: var(--mute); font-size: 12px; }
 .ui-page a { color: var(--ink); }
 .ui-surface { min-width: 0; background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: var(--ui-radius); }
+.ui-filter-panel { padding: var(--ui-padding); }
 .ui-table { width: 100%; border-collapse: collapse; font-size: 13px; border: 0; background: transparent; }
 .ui-table :is(th, td) { text-align: left; padding: var(--ui-padding); border-bottom: 1px solid var(--ui-border); vertical-align: top; }
 .ui-form { display: grid; gap: var(--ui-field-gap); min-width: 0; }

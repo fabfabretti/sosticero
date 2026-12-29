@@ -1,4 +1,4 @@
-from . import attribution, campus_notices, refusals
+from . import attribution, campus_notices, refusals, closures
 import os
 import math
 import re
@@ -48,6 +48,7 @@ class Edit(ConditionalWrite):
 
 class Permit(ConditionalWrite):
     manual_recoveries: list[StrictStr] | None = None
+    advances: list[dict[str, StrictStr]] | None = None
     attachment: Attachment | None = None
     note: StrictStr | None = None
     classification: Literal['planned', 'last_minute', 'trip', 'strike', 'assembly'] | None = None
@@ -315,12 +316,15 @@ def create_app(path=None, seed=None):
 
     def load_state(db):
         state = store.read(db, 'state', EMPTY)
+        state.setdefault('closures', {})
+        state.setdefault('closureContexts', {})
         state.setdefault('substitutionRefusals', {})
         state.setdefault('paidAvailability', {})
         state.setdefault('permessi', {})
         state.setdefault('permitRequests', {})
         state.setdefault('permitIds', {})
         state.setdefault('manualRecoveries', {})
+        state.setdefault('permitAdvances', {})
         state.setdefault('absenceKinds', {})
         state.setdefault('classAbsenceKinds', {})
         state.setdefault('permitKinds', {})
@@ -338,6 +342,7 @@ def create_app(path=None, seed=None):
         return state
 
     def save_state(db, ds, state, days, revalidate=False, *, history=None, notice_days=None):
+        recovery.validate(state)
         if history is None:
             history = read_history(db)
         resolve = timetables.resolver(history) if history else None
@@ -349,6 +354,63 @@ def create_app(path=None, seed=None):
         store.write(db, 'statistics', timetables.sync(history, state, facts, days, revalidate=revalidate, resolve=resolve))
         store.write(db, 'state', state)
         attachments.prune(db, state)
+
+    @app.get('/api/school-closures')
+    def get_school_closures():
+        with store.connect() as db:
+            state = load_state(db)
+            value = state['closures']
+            return dict(closures=value, expected=concurrency.digest(value))
+
+    @app.post('/api/school-closures')
+    def set_school_closures(data: dict):
+        if set(data) != {'closures', 'expected'}:
+            raise ValueError('Chiusure non valide.')
+        proposed = closures.validate(data['closures'])
+        with store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            history = read_history(db)
+            ds, state = load(db, history=history)
+            before = state['closures']
+            if data['expected'] != concurrency.digest(before):
+                raise HTTPException(409, 'Le chiusure sono cambiate. Ricarica la pagina.')
+            days = {d for d in set(before) | set(proposed) if before.get(d) != proposed.get(d)}
+            affected = []
+            facts = store.read(db, 'statistics', statistics.empty())
+            for day in sorted(days):
+                added = {s: sorted(set(hours) - set(before.get(day, {}).get(s, [])))
+                         for s, hours in proposed.get(day, {}).items()}
+                added = {s: hours for s, hours in added.items() if hours}
+                if added:
+                    dated = timetables.dataset(history, day)
+                    affected.extend(dict(day=day, **item) for item in closures.impact(dated, state, day, added, facts))
+            blocked = [item for item in affected if item['guarded'] or item['unknown']]
+            if blocked:
+                names = ', '.join(f"{item['day']} ora {item['hour']} ({item['key'].split('|')[2]}, {item['teacher']})" for item in blocked)
+                raise HTTPException(409, detail=f'Libera o verifica queste supplenze prima di salvare la chiusura: {names}.')
+            for item in affected:
+                state['asg'][item['day']].pop(item['key'])
+            contexts = state['closureContexts']
+            for day in days:
+                previous = facts['days'].get(day, {})
+                saved = contexts.setdefault(day, {})
+                for key, slot in previous.get('absences', {}).items():
+                    site, hour = slot.get('site'), slot['h']
+                    if hour in proposed.get(day, {}).get(site, []) or (site not in SITES and all(hour in proposed.get(day, {}).get(s, []) for s in SITES)):
+                        saved.setdefault(key, deepcopy(slot))
+                for key, slot in list(saved.items()):
+                    site, hour = slot.get('site'), slot['h']
+                    still_closed = hour in proposed.get(day, {}).get(site, []) if site in SITES else all(hour in proposed.get(day, {}).get(s, []) for s in SITES)
+                    if not still_closed:
+                        entry = facts['days'].setdefault(day, dict(absences={}, demand={}, issues=[]))
+                        entry['absences'].setdefault(key, slot)
+                        saved.pop(key)
+                if not saved:
+                    contexts.pop(day, None)
+            store.write(db, 'statistics', facts)
+            state['closures'] = proposed
+            save_state(db, ds, state, days, revalidate=True, history=history, notice_days=days)
+            return dict(closures=proposed, expected=concurrency.digest(proposed), freed=affected)
 
     from .inbox import Inbox
     inbox = Inbox(store, database, load, save_state, identities=identities)
@@ -496,7 +558,17 @@ def create_app(path=None, seed=None):
             item['context'] = timetables.conflict_context(history, d, item['key'], state['asg'][d][item['key']]) or timetables.context(history, state, d, item['key'], facts)
         selected = timetables.version(history, d)
         notices = campus_notices.groups(ds, state, d)
-        return dict(groupReviews=student_groups.reviews(ds, state, d), campusNotices=notices, confirmationStates=confirmation.statuses(state, d, notices), continuousAbsences=appointments.derived(ds, d), effectiveAbsences=absences(state, d, ds), concurrency=concurrency.snapshot(state, ds, d), dataset=display, state=state, rows=rs, issues=problems, references=timetables.reference_issues(history, state, d, active=ds),
+        effective = absences(state, d, ds)
+        references = timetables.reference_issues(history, state, d, active=ds)
+        for teacher, hours in effective.items():
+            for hour in hours:
+                scheduled = lesson(ds, teacher, d, hour) or {}
+                group = student_groups.at(ds, teacher, d, hour)
+                site = scheduled.get('site') or (group or {}).get('site')
+                closed = state['closures'].get(d, {})
+                if site not in SITES and any(hour in closed.get(s, []) for s in SITES):
+                    references.append(dict(id=display['teachers'].get(teacher, {}).get('name', teacher), message=f'{hour}ª ora: sede sconosciuta, verifica la chiusura.'))
+        return dict(groupReviews=student_groups.reviews(ds, state, d), campusNotices=notices, confirmationStates=confirmation.statuses(state, d, notices), continuousAbsences=appointments.derived(ds, d), effectiveAbsences=effective, concurrency=concurrency.snapshot(state, ds, d), dataset=display, state=state, rows=rs, issues=problems, references=references,
                     typeLabels={name: activity_label(key[5:], rules) for key in rules if key.startswith('code:') for name in (key[5:], 'activity:' + key[5:])},
                     recoveryRequests=recovery.request_details(state, d),
                     timetable=dict(id=selected['id'], effective=selected['effective']), autoDis={d: auto_availability(ds, state, d)})
@@ -716,6 +788,7 @@ def create_app(path=None, seed=None):
             backup.backup_database(str(database), str(backup_dir))
             for removal in result['removals']:
                 state['asg'][removal['day']].pop(removal['key'])
+            recovery.validate(state)
             store.write(db, 'state', state)
             previous = dict(history)
             history['_appointments'] = result['document']
@@ -1145,12 +1218,18 @@ def create_app(path=None, seed=None):
                 ds = permit_context.project(source, names)
                 versions = []
             state = load_state(db)
+            closure_sites = {}
+            for closed_day in state['closures']:
+                dated = timetables.dataset(history, closed_day) if history else source
+                weekday = DAYS[date.fromisoformat(closed_day).weekday()]
+                projected = permit_context.project(dated, names)['periodSites']
+                closure_sites[closed_day] = {teacher: days.get(weekday, {}) for teacher, days in projected.items()}
         summaries, balances = recovery.summary(state)
         manual = {p['teacher']: p for p in recovery.ledger(state).values() if p['date'] is None}
         accounts, _ = identities.authors()
         creators = {day: {teacher: attribution.resolve(author, accounts) for teacher, author in entries.items()} for day, entries in state['permitCreators'].items()}
         manual_creators = {teacher: attribution.resolve(author, accounts) for teacher, author in state['manualPermitCreators'].items()}
-        return JSONResponse(dict(concurrency=concurrency.snapshot(state), dataset=ds, timetableVersions=[dict(effective=v['effective'], dataset=v['dataset']) for v in versions], permitAttachments=state['permitAttachments'], permessi=state['permessi'], permitRequests=state['permitRequests'], permitNotes=state['permitNotes'], permitKinds=state['permitKinds'], permitCreators=creators, recoveries=summaries, balances=balances, manualPermits=manual, manualPermitNotes=state['manualPermitNotes'], manualPermitCreators=manual_creators))
+        return JSONResponse(dict(concurrency=concurrency.snapshot(state), dataset=ds, timetableVersions=[dict(effective=v['effective'], dataset=v['dataset']) for v in versions], closures=state['closures'], closureSites=closure_sites, permitAttachments=state['permitAttachments'], permessi=state['permessi'], permitRequests=state['permitRequests'], permitNotes=state['permitNotes'], permitKinds=state['permitKinds'], permitCreators=creators, recoveries=summaries, balances=balances, advances=recovery.advances(state), manualPermits=manual, manualPermitNotes=state['manualPermitNotes'], manualPermitCreators=manual_creators))
 
     @app.post('/api/manual-permits')
     def save_manual_permit(e: ManualPermit, request: Request):
@@ -1207,8 +1286,21 @@ def create_app(path=None, seed=None):
             if 'attachment' in e.model_fields_set:
                 attachment = attachments.insert(db, e.attachment.model_dump() if e.attachment else None)
             pid = state['permitIds'].get(old_day, {}).get(old_teacher)
-            if pid:
-                recovery.protect(state, pid, e.id, d, e.hours)
+            if 'advances' in e.model_fields_set and e.advances is None:
+                raise ValueError('Anticipi non validi.')
+            if e.advances is not None:
+                previous = state['permitAdvances'].get(pid, []) if pid else []
+                if any(set(item) != {'date', 'key'} for item in e.advances):
+                    raise ValueError('Anticipi non validi.')
+                added = [item for item in e.advances if item not in previous]
+                available = [dict(date=a['date'], key=a['key']) for a in recovery.advances(state) if a['teacher'] == e.id and a['date'] <= d]
+                if added != available[:len(added)]:
+                    raise HTTPException(409, detail='Anticipi cambiati: ricarica e verifica la selezione.')
+            if pid and 'advances' in e.model_fields_set:
+                if e.advances:
+                    state['permitAdvances'][pid] = e.advances
+                else:
+                    state['permitAdvances'].pop(pid, None)
             if 'manual_recoveries' in e.model_fields_set:
                 if not pid or e.manual_recoveries is None:
                     raise ValueError('Recuperi manuali non validi.')
@@ -1219,6 +1311,8 @@ def create_app(path=None, seed=None):
                     state['manualRecoveries'][pid] = notes
                 else:
                     state['manualRecoveries'].pop(pid, None)
+            if pid:
+                recovery.protect(state, pid, e.id, d, e.hours)
             if e.hours is None:
                 state['permitIds'].get(d, {}).pop(e.id, None)
                 permits.get(d, {}).pop(e.id, None)
@@ -1262,6 +1356,8 @@ def create_app(path=None, seed=None):
             recovery.migrate(state)
             if e.hours is not None and pid:
                 state['permitIds'][d][e.id] = pid
+            if e.hours is not None and not pid and 'advances' in e.model_fields_set and e.advances:
+                state['permitAdvances'][state['permitIds'][d][e.id]] = e.advances
             recovery.validate(state)
             save_state(db, ds, state, {d, source[0]} if source else {d})
         return {'ok': True, 'concurrency': concurrency.snapshot(state)}
@@ -1520,7 +1616,7 @@ def create_app(path=None, seed=None):
                 assignments.pop(e.key, None)
             else:
                 old = assignments.get(e.key)
-                unchanged = old and old['v'] == e.value and (old.get('t') in ('RP', 'PAID') or old.get('exceptional') is True and old.get('t') != 'MANUAL') and (e.category is None or e.category == old['t'] and not old.get('manualPaid') or e.category == 'MANUAL_PAID' and old.get('manualPaid') is True)
+                unchanged = old and old['v'] == e.value and (old.get('t') in ('RP', 'PAID') or old.get('exceptional') is True and (old.get('t') != 'MANUAL' or old.get('manualAdvance'))) and (e.category is None or e.category == old['t'] and not old.get('manualPaid') and not old.get('manualAdvance') or e.category == 'MANUAL_PAID' and old.get('manualPaid') is True or e.category == 'MANUAL_ADVANCE' and old.get('manualAdvance') is True)
                 if not unchanged:
                     assignments.pop(e.key, None)
                 if unchanged and old.get('exceptional') and old.get('t') not in ('RP', 'PAID'):
@@ -1611,6 +1707,18 @@ def create_app(path=None, seed=None):
                 state['substitutionRefusals'] = {}
             refusals.validate(state['substitutionRefusals'])
             for group, dates in state.items():
+                if group == 'closures':
+                    closures.validate(dates)
+                    continue
+                if group == 'closureContexts':
+                    closures.validate_contexts(dates)
+                    for d, slots in dates.items():
+                        dated = timetables.dataset(history, d)
+                        for slot in slots.values():
+                            site, hour = slot['site'], slot['h']
+                            if slot['teacher'] not in dated['teachers'] or not (hour in state['closures'].get(d, {}).get(site, []) if site in SITES else all(hour in state['closures'].get(d, {}).get(s, []) for s in SITES)):
+                                raise ValueError('Contesti delle chiusure non validi.')
+                    continue
                 if group == 'substitutionRefusals':
                     continue
                 if not isinstance(dates, dict):
@@ -1620,7 +1728,7 @@ def create_app(path=None, seed=None):
                         paid.migrate(dates)
                     paid.validate(dates, ds['teachers'])
                     continue
-                if group == 'manualRecoveries':
+                if group in ('manualRecoveries', 'permitAdvances'):
                     continue  # Validated with permit identities and recovery capacity below.
                 if group == 'manualPermitNotes':
                     if any(i not in state['manualPermits'] or i not in ds['teachers'] or not isinstance(value, str) or not value.strip() for i, value in dates.items()):
@@ -1671,7 +1779,7 @@ def create_app(path=None, seed=None):
                         elif group == 'disSites':
                             if i not in ds['teachers'] or value not in (*SITES, None, ''):
                                 raise ValueError('Sede non valida.')
-                        elif not isinstance(value, dict) or ('exceptional' in value and type(value['exceptional']) is not bool) or ('communicated' in value and (type(value['communicated']) is not bool or (value.get('v') not in ('ENTRA', 'ESCE') and not confirmation.eligible(value)))) or value.get('v') not in (*ds['teachers'], 'DIR', 'ENTRA', 'ESCE', 'UNCOVERED') or not isinstance(value.get('t'), str) or len(i.split('|')) != 3 or i.split('|')[0] not in ds['teachers'] or not i.split('|')[1].isdigit() or int(i.split('|')[1]) not in HOURS or value.get('c') != i.split('|')[2]:
+                        elif not isinstance(value, dict) or ('exceptional' in value and type(value['exceptional']) is not bool) or ('communicated' in value and (type(value['communicated']) is not bool or (value.get('v') not in ('ENTRA', 'ESCE') and not confirmation.eligible(value)))) or value.get('v') not in (*ds['teachers'], 'DIR', 'ENTRA', 'ESCE', 'UNCOVERED', 'KEEP_CLASS') or not isinstance(value.get('t'), str) or len(i.split('|')) != 3 or i.split('|')[0] not in ds['teachers'] or not i.split('|')[1].isdigit() or int(i.split('|')[1]) not in HOURS or value.get('c') != i.split('|')[2]:
                             raise ValueError('Assegnazione non valida.')
             if data['schema'] == 1:
                 if data.get('permitIds') or any(a.get('t') == 'RP' or 'permitId' in a for entries in state['asg'].values() for a in entries.values()):

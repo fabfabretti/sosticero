@@ -105,7 +105,7 @@ def sync(ds, state, facts, days=None, reconstructed=False, revalidate=False):
                     except ValueError:
                         row['eligible'] = False
                 row['valid'] = row['eligible']
-                if a['v'] not in (*MANUAL, 'DIR'):
+                if a['v'] not in (*MANUAL, 'DIR', 'KEEP_CLASS'):
                     absent = row['h'] in absences(state, day, current_ds).get(a['v'], [])
                     booked = any(k != row['key'] and int(k.split('|')[1]) == row['h'] and v['v'] == a['v'] for k, v in assignments.items())
                     if absent or booked:

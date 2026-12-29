@@ -2,11 +2,9 @@
   /* Keep editor controls from making the browser anchor to shifting timetable cells. */
   overflow-anchor: none;
   flex: 1;
-  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--ui-padding);
-  padding: var(--page-padding);
 }
 .orari > .sub { min-height: 1.45em; }
 .orari-toolbar > .sub { margin: 0; align-self: end; display: flex; align-items: center; min-height: var(--ui-control-height); flex: 1 1 240px; }
@@ -26,7 +24,7 @@
 .orari-partners { color: var(--mute); font-size: 11px; cursor: help; }
 .orari-site { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-width: 15px; height: 16px; padding: 0 2px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); background: var(--soft); font-size: 10px; font-weight: 600; }
 .orari-toolbar, .orari-card-header, .orari-card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.orari-toolbar { align-items: end; padding: var(--ui-padding); }
+.orari-toolbar { align-items: end; }
 .orari-card-header { justify-content: space-between; margin-bottom: 5px; }
 .orari-card-actions { margin-left: auto; justify-content: end; }
 .orari-modified, .orari-review { font-size: 10px; padding: 3px 5px; border-radius: 3px; border: 1px solid var(--line); }
@@ -84,7 +82,6 @@
 .orari-reception { display: block; padding: .3rem .45rem; border: 1px solid currentColor; border-radius: .35rem; font-weight: 700; margin-block: .2rem; }
 
 @media (max-width: 650px) {
-  .orari { padding: 16px 12px; }
   .orari-toolbar label, .orari-toolbar .orari-filter { flex: 1 1 100%; max-width: none; }
 }
 

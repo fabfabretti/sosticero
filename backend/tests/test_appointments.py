@@ -523,6 +523,16 @@ class ApiTest(unittest.TestCase):
         self.apply(document()).raise_for_status()
         self.assertEqual(self.client.get('/api/export').json()['asg'][DAY], {})
 
+    def test_staffing_cannot_remove_a_reconciled_advance(self):
+        key = 'absent|1|1A'
+        self.client.post('/api/entries', json=dict(day=DAY, group='abs', id='absent', hours=[1])).raise_for_status()
+        self.client.post('/api/assignments', json=dict(day=DAY, key=key, value='rp', category='MANUAL_ADVANCE', exceptional=True)).raise_for_status()
+        self.client.post('/api/permessi', json=dict(day=DAY, id='rp', hours=[2], advances=[{'date': DAY, 'key': key}])).raise_for_status()
+        result = self.apply(document())
+        self.assertEqual(result.status_code, 422, result.text)
+        self.assertIn('Anticipo collegato', result.text)
+        self.assertIn(key, self.client.get('/api/export').json()['asg'][DAY])
+
     def test_successor_and_wrong_person_rp(self):
         d=document(); d['people']['next']=dict(id='next',name='Successore',code='',role='curricolare',classe_concorso='')
         d['appointments'].append(dict(id='next-period',source='absent',person='next',start='2026-10-19',end=None))

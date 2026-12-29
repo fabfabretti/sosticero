@@ -264,7 +264,7 @@ def validate(history, staffing=None):
                     if not isinstance(c, dict) or set(c) != {'teacher', 'teacherName', 'h', 'c', 'site', 'substitute', 'substituteName', 'assignment'} or key != f"{c['teacher']}|{c['h']}|{c['c']}" or type(c['h']) is not int or c['h'] not in HOURS or c['site'] not in (*SITES, None):
                         raise ValueError()
                     catalog = dataset(history, day)['teachers']
-                    if c['teacher'] not in catalog or c['substitute'] not in (*catalog, 'DIR', 'ENTRA', 'ESCE', 'UNCOVERED') or not all(isinstance(c[k], str) for k in ('teacherName', 'substituteName', 'c')) or not isinstance(c['assignment'], dict) or c['assignment'].get('v') != c['substitute'] or c['assignment'].get('c') != c['c']:
+                    if c['teacher'] not in catalog or c['substitute'] not in (*catalog, 'DIR', 'ENTRA', 'ESCE', 'UNCOVERED', 'KEEP_CLASS') or not all(isinstance(c[k], str) for k in ('teacherName', 'substituteName', 'c')) or not isinstance(c['assignment'], dict) or c['assignment'].get('v') != c['substitute'] or c['assignment'].get('c') != c['c']:
                         raise ValueError()
         if corrected != {v['id'] for v in history['versions'][1:]}:
             raise ValueError()

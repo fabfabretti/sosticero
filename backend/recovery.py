@@ -44,9 +44,18 @@ def ledger(state, exclude=None):
     for p in permits.values():
         p['recoveries'].sort(key=lambda r: (r['date'], r['h'], r['key']))
         p['manualRecoveries'] = state.get('manualRecoveries', {}).get(p['id'], [])
-        p['recovered'] = len(p['recoveries']) + len(p['manualRecoveries'])
+        p['advances'] = [dict(date=r['date'], key=r['key'], h=int(r['key'].split('|')[1])) for r in state.get('permitAdvances', {}).get(p['id'], [])]
+        p['recovered'] = len(p['recoveries']) + len(p['manualRecoveries']) + len(p['advances'])
         p['remaining'] = p['hours'] - p['recovered']
     return permits
+
+
+def advances(state):
+    used = {(r['date'], r['key']) for entries in state.get('permitAdvances', {}).values() for r in entries}
+    return sorted((dict(date=day, key=key, h=int(key.split('|')[1]), teacher=a['v'])
+                   for day, entries in state['asg'].items() for key, a in entries.items()
+                   if a.get('manualAdvance') is True and (day, key) not in used),
+                  key=lambda r: (r['date'], r['h'], r['key']))
 
 
 def request_details(state, day):
@@ -103,6 +112,26 @@ def validate(state):
         dated_ids = {v for ts in ids.values() for v in ts.values()}
         if not isinstance(manual_recoveries, dict) or any(pid not in dated_ids or not isinstance(notes, list) or not notes or any(not isinstance(n, str) or not n.strip() or len(n) > 2000 for n in notes) for pid, notes in manual_recoveries.items()):
             raise ValueError()
+        advance_links = state.get('permitAdvances', {})
+        if not isinstance(advance_links, dict):
+            raise ValueError()
+        used = set()
+        for pid, entries in advance_links.items():
+            if pid not in dated_ids or not isinstance(entries, list) or not entries:
+                raise ValueError()
+            permit_day, teacher = next((day, t) for day, teachers in ids.items() for t, value in teachers.items() if value == pid)
+            for entry in entries:
+                if not isinstance(entry, dict) or set(entry) != {'date', 'key'} or not isinstance(entry['date'], str) or not isinstance(entry['key'], str):
+                    raise ValueError()
+                ref = (entry['date'], entry['key'])
+                assignment = state['asg'].get(ref[0], {}).get(ref[1], {})
+                if ref in used or ref[0] > permit_day or assignment.get('manualAdvance') is not True or assignment.get('t') != 'MANUAL' or assignment.get('v') != teacher:
+                    raise ValueError(f'Anticipo collegato al permesso del {permit_day}: rimuovi prima il collegamento.')
+                used.add(ref)
+        for assignments in state['asg'].values():
+            for assignment in assignments.values():
+                if 'manualAdvance' in assignment and (assignment['manualAdvance'] is not True or assignment.get('t') != 'MANUAL' or assignment.get('exceptional') is not True):
+                    raise ValueError()
         permits = ledger(state)
         if any(p['remaining'] < 0 for p in permits.values()):
             raise ValueError()
@@ -117,12 +146,17 @@ def validate(state):
                 p = permits.get(a.get('permitId'))
                 if not p or p['teacher'] != a['v'] or (not usable(p, day) and a.get('expiredRecovery') is not True) or p['remaining'] < 0:
                     raise ValueError()
-    except (ValueError, TypeError, KeyError, AttributeError):
+    except ValueError as exc:
+        if str(exc).startswith('Anticipo collegato'):
+            raise
+        raise ValueError('Recuperi non validi: verificare riferimenti, scadenze e ore disponibili.') from None
+    except (TypeError, KeyError, AttributeError, StopIteration):
         raise ValueError('Recuperi non validi: verificare riferimenti, scadenze e ore disponibili.') from None
 
 
 def protect(state, pid, teacher, day, hours):
     p = ledger(state).get(pid)
     if p and p['recovered'] and (hours is None or teacher != p['teacher'] or len(hours) < p['recovered']
-            or any(r['date'] > deadline(day) for r in p['recoveries'])):
+            or any(r['date'] > deadline(day) for r in p['recoveries'])
+            or any(r['date'] > day for r in p['advances'])):
         raise ValueError('Permesso con recuperi collegati: risolvi prima i recuperi manuali o le assegnazioni RP interessate.')

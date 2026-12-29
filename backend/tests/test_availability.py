@@ -33,6 +33,12 @@ class AvailabilityTest(unittest.TestCase):
     def cell(self, report, h=2):
         return next(c for c in report['cells'] if c['date'] == MONDAY.isoformat() and c['hour'] == h)
 
+    def test_closed_campus_is_excluded_from_availability(self):
+        self.state['closures'][MONDAY.isoformat()] = {'centrale': [2]}
+        report = self.cell(self.report())
+        self.assertNotIn('pot', [teacher['id'] for teacher in report['available']])
+        self.assertNotIn('dis', [teacher['id'] for teacher in report['available']])
+
     def test_campus_disabled_mixed_codes_unknown_and_policy(self):
         self.ds['lessons']['pot|lun|2'].update(activities=['POT', 'ALF'], disabled=True, classes=['1A'])
         self.ds['lessons']['blank|lun|2'] = dict(classes=[], activities=['PE'], site='succursale')

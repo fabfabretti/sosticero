@@ -17,7 +17,7 @@ export type DailyExport = { day: string; sheets: PrintSheet[]; warnings: string[
 export function projectExport(data: Data, day: string, choice: CampusChoice,
   specialLabel: (key: string) => string | undefined): DailyExport {
   const assignments = data.state.asg[day] || {};
-  const name = (id: string) => data.dataset.teachers[id]?.name || ({ DIR: 'Dirigente', UNCOVERED: 'Scoperta' }[id]) || id;
+  const name = (id: string) => data.dataset.teachers[id]?.name || ({ DIR: 'Dirigente', UNCOVERED: 'Scoperta', KEEP_CLASS: 'Studenti nella classe' }[id]) || id;
   const weekday = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'][new Date(day + 'T12:00').getDay()];
   const lessons = Object.entries(data.dataset.lessons).filter(([key]) => key.split('|')[1] === weekday);
   const knownCampus = (sites: (string | null | undefined)[]): Campus | undefined => {
@@ -65,7 +65,7 @@ export function projectExport(data: Data, day: string, choice: CampusChoice,
       const unconfirmed = data.confirmationStates?.[r.k] === false;
       return { period: r.h, absent: r.ids.map(name).join(' / '), classe: r.label || r.c,
         room: [r.aula, campusLabel(campus)].filter(Boolean).join(' / '),
-        substitute: a ? (specialLabel(r.k) || name(a.v)) + (unconfirmed ? ' (NON CONFERMATA)' : '') : '', type: a && a.t !== 'SPECIAL' ? (a.t === 'PAID' ? 'A pagamento' : a.t === 'CG' ? 'Compresenza articolazione' : data.typeLabels?.[a.t] || a.t) : '' };
+        substitute: a ? (specialLabel(r.k) || name(a.v)) + (unconfirmed ? ' (NON CONFERMATA)' : '') : '', type: a && !['SPECIAL', 'KEEP_CLASS'].includes(a.t) ? (a.t === 'PAID' ? 'A pagamento' : a.t === 'CG' ? 'Compresenza articolazione' : data.typeLabels?.[a.t] || a.t) : '' };
     }).sort((a, b) => a.period - b.period || a.classe.localeCompare(b.classe, 'it'));
     return { campus, rows, classes, companions, available };
   });

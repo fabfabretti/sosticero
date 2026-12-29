@@ -194,10 +194,11 @@ export function CandidateDrawer({
                   {c.ty === "SPECIAL" && c.info && (
                     <em className="info">{c.info}</em>
                   )}
+                  {c.id === "KEEP_CLASS" && "sourceTeachers" in open && open.sourceTeachers?.map(source => <em className="info" key={source.cls}>{source.cls}: {source.classOut ? "classe assente: verificare" : source.teachers.length ? `avvisare ${source.teachers.map(name).join(", ")}` : "nessun docente in orario: verificare"}</em>)}
                   {c.inClass && <b className="badge"><span aria-hidden="true">★ </span>Insegna nella classe</b>}
                   {c.sameCdc && <b className="badge"><span aria-hidden="true">★ </span>Insegna la stessa CDC</b>}
                 </span>
-                {!["UNCOVERED", "ENTRA", "ESCE", "DIR"].includes(c.id) && <span className="ct">
+                {!["UNCOVERED", "ENTRA", "ESCE", "DIR", "KEEP_CLASS"].includes(c.id) && <span className="ct">
                   {c.ty === "PAID" && <><b>{c.paidCount}</b> h a pagamento {minPaid !== undefined && !c.why && c.enable !== false && c.paidCount === minPaid && <span className="badge" aria-label="Tra i meno utilizzati a pagamento">★</span>}<br /></>}
                   <span className="candidate-total">{c.total} h totali</span>
                   {c.today > 0 && <span className="type-chip candidate-warning today-warning">⚠ {c.today} h di supplenza oggi</span>}
@@ -209,7 +210,7 @@ export function CandidateDrawer({
           </LoadingRegion>
         </div>
       </div>
-      {manual && <ManualAssignmentDialog teachers={cands.filter(c => c.ty === "MANUAL")} hour={open.h} current={currentCategory === "MANUAL" || currentCategory === "MANUAL_PAID" ? current : undefined} currentNote={currentCategory === "MANUAL" || currentCategory === "MANUAL_PAID" ? currentNote : undefined} currentPaid={currentCategory === "MANUAL_PAID"} onClose={() => setManual(false)} onAssign={(...args) => { setManual(false); onAssign(...args); }} />}
+      {manual && <ManualAssignmentDialog teachers={cands.filter(c => c.ty === "MANUAL")} hour={open.h} current={["MANUAL", "MANUAL_PAID", "MANUAL_ADVANCE"].includes(currentCategory || "") ? current : undefined} currentNote={["MANUAL", "MANUAL_PAID", "MANUAL_ADVANCE"].includes(currentCategory || "") ? currentNote : undefined} currentPaid={currentCategory === "MANUAL_PAID"} currentAdvance={currentCategory === "MANUAL_ADVANCE"} onClose={() => setManual(false)} onAssign={(...args) => { setManual(false); onAssign(...args); }} />}
     </>
   );
 }

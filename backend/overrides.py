@@ -310,7 +310,7 @@ def validate(document, history, rules=None):
                 if day not in evidence['previous'] or not isinstance(entries, dict):
                     raise ValueError()
                 for key, value in entries.items():
-                    if not isinstance(value, dict) or key != f"{value['teacher']}|{value['h']}|{value['c']}" or value['teacher'] not in catalog or value['substitute'] not in catalog | {'DIR', 'ENTRA', 'ESCE', 'UNCOVERED'} or value['assignment']['v'] != value['substitute']:
+                    if not isinstance(value, dict) or key != f"{value['teacher']}|{value['h']}|{value['c']}" or value['teacher'] not in catalog or value['substitute'] not in catalog | {'DIR', 'ENTRA', 'ESCE', 'UNCOVERED', 'KEEP_CLASS'} or value['assignment']['v'] != value['substitute']:
                         raise ValueError()
     except (ValueError, KeyError, TypeError, AttributeError):
         raise ValueError('Modifiche orario non valide.') from None

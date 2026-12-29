@@ -2,7 +2,7 @@
 from datetime import timedelta
 
 from . import recovery, timetables, receptions, paid, student_groups
-from .domain import HOURS, SITES, lesson, rp_context
+from .domain import HOURS, SITES, lesson, rp_context, school_closed
 from .hour_types import activity_codes, activity_label, merge_types, pot_family
 
 # UTC/UTS are office duties and SOS an external service: never disposable teaching time.
@@ -42,7 +42,7 @@ def report(history, state, policies, selected, campus='total'):
                 if group:
                     if l and any(pot_family(c, rules) for c in activity_codes(l)):
                         site = group.get('site')
-                        if campus == 'total' or campus == site:
+                        if not school_closed(state, d, site, h) and (campus == 'total' or campus == site):
                             occupied.append(dict(id=i, name=teacher['name'], activities=[activity_label(c, rules) for c in activity_codes(l)], sites=[site] if site else []))
                     continue
                 if l:
@@ -50,6 +50,8 @@ def report(history, state, policies, selected, campus='total'):
                     if not codes:
                         continue
                     site = campus_of(l)
+                    if school_closed(state, d, site, h):
+                        continue
                     family = any(pot_family(code, rules) for code in codes)
                     if NOT_DISPOSABLE.intersection(codes) and not family:
                         continue
@@ -72,11 +74,11 @@ def report(history, state, policies, selected, campus='total'):
                         elif family:
                             occupied.append(person)
                 elif i in debt and not receptions.at(ds, i, d, h):
-                    sites = [s for s in SITES if (campus == 'total' or campus == s) and
+                    sites = [s for s in SITES if not school_closed(state, d, s, h) and (campus == 'total' or campus == s) and
                              rp_context(ds, neutral, d, dict(h=h, sede=s, k=''), i)[0]]
                     if sites:
                         rp.append(dict(id=i, name=teacher['name'], activities=['RP'], sites=sites))
-            theoretical = dict(neutral, paidAvailability=state.get('paidAvailability', {}))
+            theoretical = dict(neutral, paidAvailability=state.get('paidAvailability', {}), closures=state.get('closures', {}))
             for i, teacher in active.items():
                 info = paid.slot(ds, theoretical, d, h, i)
                 sites = [s for s in info['sites'] if campus == 'total' or s == campus]

@@ -14,6 +14,7 @@ export type Row = {
   h: number;
   c: string;
   label?: string;
+  sourceTeachers?: { cls: string; teachers: string[]; classOut: boolean }[];
   k: string;
   aula: string | null;
   sede: string | null;
@@ -49,8 +50,8 @@ export type Candidate = {
   enable?: boolean;
   info?: string;
 };
-export type PermitRecovery = { id: string; deadline: string; recovered: number; remaining: number; expired: boolean; manualRecoveries?: string[]; recoveries: { date: string; h: number; key: string }[] };
-export type Assignment = { note?: string; manualPaid?: boolean; exceptional?: boolean; v: string; t: string; c: string; notified?: boolean; assignedBy?: string; permitId?: string; communicated?: boolean; accepted?: boolean };
+export type PermitRecovery = { id: string; deadline: string; recovered: number; remaining: number; expired: boolean; manualRecoveries?: string[]; advances?: { date: string; h: number; key: string }[]; recoveries: { date: string; h: number; key: string }[] };
+export type Assignment = { note?: string; manualPaid?: boolean; manualAdvance?: boolean; exceptional?: boolean; v: string; t: string; c: string; notified?: boolean; assignedBy?: string; permitId?: string; communicated?: boolean; accepted?: boolean };
 export type CampusNotice = { day: string; teacher: string; origin: string; destination: string; rows: Row[]; fingerprint: string; communicated: boolean; accepted: boolean };
 export type Data = {
   typeLabels?: Record<string, string>;

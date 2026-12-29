@@ -496,7 +496,8 @@ test('teachers with only receptions still get a timetable and R markers', async 
   const current = { ...orari, day: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date()) };
   const s = await loaded(async () => current);
   s.nodes().find(n => n.props?.['aria-label'] === 'Cerca docente').props.onChange({ target: { value: 'Anna' } });
-  const button = () => s.nodes().find(n => n.type === 'button' && n.props.children === 'Scarica PDF completo');
+  const button = () => s.nodes().find(n => n.type === 'button' && n.props.children === 'Genera PDF completo');
+  assert.equal(s.nodes().find(n => n.props?.className === 'stats-actions').props.children.props.children, 'Genera PDF completo');
   await button().props.onClick();
   assert.equal(exportsForTest.at(-1), orari.dataset);
   assert.equal(downloadsForTest.at(-1), `orari-${current.day}.pdf`);
@@ -506,11 +507,11 @@ test('teachers with only receptions still get a timetable and R markers', async 
 
  test('PDF is disabled before loading and on empty schedules', async () => {
   const s = screen();
-  const button = () => s.nodes().find(n => n.type === 'button' && n.props.children === 'Scarica PDF completo');
+  const button = () => s.nodes().find(n => n.type === 'button' && n.props.children === 'Genera PDF completo');
   assert.equal(button().props.disabled, true);
   const current = { ...orari, day: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date()) };
   const empty = await loaded(async () => ({ ...current, dataset: { teachers: {}, lessons: {} } }));
-  assert.equal(empty.nodes().find(n => n.type === 'button' && n.props.children === 'Scarica PDF completo').props.disabled, true);
+  assert.equal(empty.nodes().find(n => n.type === 'button' && n.props.children === 'Genera PDF completo').props.disabled, true);
  });
 
 test('support movement requires the role and conserves complete lessons in mixed swaps', () => {

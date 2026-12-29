@@ -3,6 +3,9 @@
 ## Command output
 Use `rtk` for shell commands whenever it supports the command. Use `rtk proxy` for commands without a dedicated RTK wrapper. Use `rtk bypass` only when condensed output is unusable, as described in RTK.md.
 
+## Interface changes
+Follow [docs/design-system.md](docs/design-system.md). Reuse the existing shared tokens, styles and components before adding new ones; update the guideline when a shared pattern changes.
+
 ## After finishing a feature
 After implementing and verifying a feature, always deploy it to atlante with `./scripts/deploy.sh` and verify the deployed release using read-only checks.
 Deployments may include other existing uncommitted working-tree changes; do not ask for separate permission solely because they are present. Preserve them and report that the deployment includes them.

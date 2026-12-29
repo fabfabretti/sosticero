@@ -75,10 +75,10 @@ implicita. Backup SQLite e ripristini conservano entrambi i documenti.
 
 ### Report stampabile
 
-In Banca ore, scegli **Tutte le sedi**, **Centrale** o **Succursale** e premi
-**Stampa report** per aprire l'anteprima dei budget e del registro delle ore
+In Banca ore, scegli **Stampa report Centrale**, **Stampa report Succursale** o **Stampa report Tutte le sedi**
+per aprire l'anteprima dei budget e del registro delle ore
 assegnate. Il comando **Stampa / PDF** nell'anteprima apre la stampa del browser,
 che permette anche di salvare in PDF. Il report comprende tutte le assegnazioni
 registrate, incluse quelle future e da verificare, indipendentemente dalla
-settimana selezionata. Il pulsante PDF delle disponibilità settimanali rimane
-separato.
+settimana selezionata. **Genera PDF disponibilità** genera il PDF separato delle
+disponibilità settimanali.

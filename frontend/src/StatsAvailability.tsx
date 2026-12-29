@@ -125,7 +125,7 @@ export function StatsAvailability({ campus, preview, onReady }: { campus: string
   useEffect(() => { void enter().catch(() => {}); }, [scope]);
   useLayoutEffect(() => { onReady(ready); return () => onReady(false); }, [ready, scope, onReady]);
 
-  return <section className="stats-panel stats-availability">
+  return <section className="stats-panel stats-availability ui-scope">
     <div className="stats-panel-heading"><h2>A disposizione</h2>
       <div className="availability-date"><button className="ui-button" aria-label="Settimana precedente" disabled={!date} onClick={() => moveWeek(-7)}>‹</button><label>Settimana del <input type="date" value={date} onChange={e => setDate(e.target.value)} /></label><button className="ui-button" aria-label="Settimana successiva" disabled={!date} onClick={() => moveWeek(7)}>›</button></div>
     </div>

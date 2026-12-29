@@ -27,7 +27,7 @@ test('login has pending feedback, blocks duplicate submit and recovers from erro
   let nodes=h.render();const submit=nodes.find(n=>n.type==='form').props.onSubmit;
   const a=submit({preventDefault(){}}),b=submit({preventDefault(){}});assert.equal(h.requests.length,1);
   nodes=h.render();assert.equal(nodes.find(n=>n.type==='button').props.disabled,true);
-  h.requests.shift().reject(Error('wrong password'));await Promise.all([a,b]);assert.ok(h.render().some(n=>n.props.role==='alert'));
+  h.requests.shift().reject(Error('wrong password'));await Promise.all([a,b]);assert.ok(h.render().some(n=>n.props.role==='alert' && n.props.className==='ui-notice ui-notice-error'));
 });
 test('logout blocks duplicates and invalidates a session poll already in flight',async()=>{
   const h=harness();h.render();h.requests.shift().resolve(account);await settle();h.render();

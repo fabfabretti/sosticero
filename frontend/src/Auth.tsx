@@ -58,7 +58,7 @@ export function Auth({ children }: { children: React.ReactNode }) {
       <form onSubmit={async event => { event.preventDefault(); if(action.current)return;action.current=true;++sessionRequest.current;setBusy(true);setError('');try { accept(await requestApi<Session>('auth/login',{username,password})); } catch(e){setError(String(e));} finally{action.current=false;setBusy(false);} }}>
         <label>Nome utente<input autoFocus autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)} required disabled={busy}/></label>
         <label>Password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required disabled={busy}/></label>
-        {error && <p role="alert">{error}</p>}
+        {error && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}
         <button className="ui-button ui-button-primary" disabled={busy}>{busy ? <Loading label="Accesso in corso…" reserve="Accedi" /> : "Accedi"}</button>
       </form>
       <div className="auth-alternative"><p>Sei un docente?</p><a className="ui-button" href="/docenti">Accedi al portale docenti</a></div>

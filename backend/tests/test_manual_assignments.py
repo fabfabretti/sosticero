@@ -69,3 +69,14 @@ class ManualAssignmentsTest(unittest.TestCase):
         self.client.post('/api/assignments', json=body).raise_for_status()
         self.client.post('/api/assignments', json=dict(day=DAY, key=self.key, refused=True)).raise_for_status()
         self.assertEqual(self.client.get('/api/paid-availability', params={'day': DAY}).json()['records'], [])
+
+    def test_manual_advance_lifecycle(self):
+        body = dict(day=DAY, key=self.key, value='support', category='MANUAL_ADVANCE', exceptional=True, note='Accordo')
+        self.assertEqual(self.client.post('/api/assignments', json={**body, 'exceptional': False}).status_code, 422)
+        self.client.post('/api/assignments', json=body).raise_for_status()
+        assignment = self.client.get('/api/day/' + DAY).json()['state']['asg'][DAY][self.key]
+        self.assertEqual((assignment['t'], assignment['manualAdvance'], assignment['note']), ('MANUAL', True, 'Accordo'))
+        self.client.post('/api/assignments', json=body).raise_for_status()
+        self.assertTrue(self.client.get('/api/day/' + DAY).json()['state']['asg'][DAY][self.key]['manualAdvance'])
+        self.assign('support', exceptional=True).raise_for_status()
+        self.assertNotIn('manualAdvance', self.client.get('/api/day/' + DAY).json()['state']['asg'][DAY][self.key])

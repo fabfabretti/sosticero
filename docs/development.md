@@ -64,6 +64,8 @@ Automatic startup backups are enabled by default until an administrator saves a 
 
 React, TypeScript and Vite provide the frontend; FastAPI and SQLite provide the backend. Read [AGENTS.md](../AGENTS.md) before working on deployment or data. API details are in [docs/api.md](api.md); planning artifacts and behavior specifications are under [openspec/](../openspec/).
 
+For interface changes, follow the [design system](design-system.md) and reuse its shared tokens and components.
+
 After installing backend and frontend dependencies, run regression tests against a temporary database:
 
 ```sh

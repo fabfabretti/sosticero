@@ -21,6 +21,15 @@ function component(file, confirm = () => true) {
   return { render(props) { cursor = 0; const tree = Object.values(exports)[0](props); const nodes = []; function walk(n) { if (Array.isArray(n)) return n.forEach(walk); if (!n || typeof n !== 'object') return; nodes.push(n); walk(n.props?.children); } walk(tree); return nodes; }, start() { effects.forEach(f => f()); } };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
+test('group return choice shows source teachers and unresolved classes', () => {
+  const c = component('src/CandidateDrawer.tsx'); const assigned = [];
+  const nodes = c.render({ open: { h: 3, c: 'Gruppo:g', ids: ['absent'], sourceTeachers: [{ cls: '4AC', teachers: ['teacher'], classOut: false }, { cls: '3DE', teachers: [], classOut: false }] }, name: id => id === 'teacher' ? 'Rossi' : id, busy: false, onClose() {}, onAssign: (...args) => assigned.push(args), cands: [{ id: 'KEEP_CLASS', name: 'Mantieni gli studenti nella classe', ty: 'KEEP_CLASS', why: '', total: 0, today: 0 }] });
+  const notes = nodes.filter(n => n.type === 'em').map(n => n.props.children.join(''));
+  assert.ok(notes.includes('4AC: avvisare Rossi'));
+  assert.ok(notes.includes('3DE: nessun docente in orario: verificare'));
+  nodes.find(n => n.type === 'button' && n.props.className?.includes('c1')).props.onClick();
+  assert.deepEqual(assigned[0], ['KEEP_CLASS', false, 'KEEP_CLASS']);
+});
 test('expired recovery candidates show a warning', () => {
   const c = component('src/CandidateDrawer.tsx');
   const nodes = c.render({ open: { h: 5, c: '1A', ids: [] }, name: x => x, busy: false, onClose() {}, onAssign() {}, cands: [

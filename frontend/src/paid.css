@@ -1,18 +1,18 @@
-.paid-page { width: 100%; min-width: 0; padding: 1rem; max-width: 1600px; margin: 0 auto; }
 .paid-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .5rem; }
 .paid-heading h1 { margin: 0; }
+.paid-print-actions { display: grid; justify-items: end; min-width: 0; max-width: 100%; margin-left: auto; }
+.paid-print-actions .stats-actions { max-width: 100%; }
 .paid-heading p, .paid-method, .paid-page section > p { color: var(--mute); }
 .paid-scroll { overflow: auto; border: 1px solid var(--line); border-radius: 8px; margin: .5rem 0; }
 .paid-page table { width: 100%; border-collapse: collapse; background: var(--pan); }
 .paid-page th, .paid-page td { padding: .4rem .5rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-.paid-grid { table-layout: fixed; }
+.paid-grid { table-layout: fixed; min-width: 720px; }
 .paid-grid th:first-child { width: 3rem; }
 .paid-grid small, .paid-teacher small { display: block; color: var(--mute); margin-top: .1rem; }
 .paid-page caption { padding: .4rem .5rem; text-align: left; font-weight: 600; }
 .paid-teacher + .paid-teacher { margin-top: .35rem; }
 .paid-name { background: transparent; color: var(--ink); border: 0; padding: .25rem 0; text-align: left; cursor: pointer; font: inherit; text-decoration: underline; }
 .paid-editor { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; padding: 1rem; background: var(--pan); border: 1px solid var(--line); border-radius: 8px; }
-@media (max-width: 600px) { .paid-page { width: 100%; min-width: 0; padding: .4rem .5rem; } .paid-heading .ui-actions { flex-wrap: wrap; } }
 
 .paid-page thead th:last-child { display: table-cell; }
 .paid-page section > h2 { margin-top: 1rem; margin-bottom: .5rem; }
@@ -21,8 +21,8 @@
 
 .paid-teacher-picker { flex: 1 1 240px; min-width: 0; }
 
-.paid-heading .ui-actions { align-items: end; flex-wrap: nowrap; }
-.paid-heading .ui-actions > label { width: 170px; flex: 0 0 170px; }
+.paid-filters { margin: 16px 0; }
+.paid-filters > label { width: 170px; flex: 0 1 170px; }
 .paid-dialog { width: 560px; max-width: calc(100% - 32px); max-height: calc(100dvh - 32px); overflow: auto; padding: 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--pan); color: var(--ink); }
 .paid-dialog::backdrop { background: var(--backdrop-strong); }
 .paid-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
@@ -61,12 +61,10 @@
 .paid-register-teacher { width: 22%; }
 .paid-register-teacher small { display: block; margin-top: .25rem; font-weight: 400; color: var(--mute); }
 @media (max-width: 600px) {
-  .paid-budget-grid { gap: .75rem; }
+  .paid-budget-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: .75rem; }
   .paid-budget-total p { font-size: 12px; }
 }
 .paid-budget-fields > fieldset { min-width: 0; border: 1px solid var(--line); border-radius: var(--ui-radius); padding: 1rem; display: grid; gap: .75rem; }
-.paid-report-controls { display: flex; gap: 4px; flex-wrap: wrap; }
-.paid-report-controls button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
 .paid-report { min-height: 100vh; }
 .paid-report-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .paid-report-table th, .paid-report-table td { border: 1px solid var(--line); padding: 6px; text-align: left; overflow-wrap: anywhere; }

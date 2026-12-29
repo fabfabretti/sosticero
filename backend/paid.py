@@ -57,7 +57,7 @@ def edit(state, weekday, teacher, selected, account):
 
 
 def slot(ds, state, day, hour, teacher, key='', declared=True, exceptional=False):
-    from .domain import lesson, absences, rp_context, SITES
+    from .domain import lesson, absences, rp_context, school_closed, SITES
     from .receptions import at
     from . import student_groups
     t = ds['teachers'].get(teacher)
@@ -77,6 +77,8 @@ def slot(ds, state, day, hour, teacher, key='', declared=True, exceptional=False
         return dict(sites=[], uncertain=False, why=why)
     sites, uncertain = [], False
     for site in SITES:
+        if school_closed(state, day, site, hour):
+            continue
         _, blocked, _, unknown = rp_context(ds, state, day, dict(h=hour, sede=site, k=key), teacher, details=True)
         if not blocked:
             sites.append(site)

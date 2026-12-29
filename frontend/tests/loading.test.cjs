@@ -28,8 +28,8 @@ test('page feedback is outside the content flow and busy buttons retain their la
   assert.equal(status.props.overlay, true);
   const overlay = loading.Loading(status.props);
   assert.ok(overlay.props.className.includes('ui-operation-status'));
-  const button = loading.Loading({label: 'Generazione…', reserve: 'Scarica PDF completo'});
-  assert.equal(button.props.children[0].props.children, 'Scarica PDF completo');
+  const button = loading.Loading({label: 'Generazione…', reserve: 'Genera PDF completo'});
+  assert.equal(button.props.children[0].props.children, 'Genera PDF completo');
   assert.equal(button.props.children[0].props['aria-hidden'], 'true');
   assert.equal(button.props.children[1].props.role, 'status');
   assert.equal(button.props.children[1].props.children[1].props.children, 'Generazione…');

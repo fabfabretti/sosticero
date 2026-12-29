@@ -252,25 +252,25 @@ export function TeacherTimetables({ api }: { api: <T>(url: string, body?: unknow
     });
   };
   const dragged = drag && draft?.cells[drag.slot];
-  return <section className="ui-page orari" aria-labelledby="orari-title">
-    <h2 className="ui-title" id="orari-title">Orari</h2>
-    <p className="sub">{data ? data.effective ? `Orario dal ${dateLabel(data.effective)}` : 'Orario attuale' : ''}</p>
-    <nav className="ui-actions staffing-tabs" aria-label="Viste orari">{(['teachers', 'classes'] as const).map(tab => <button key={tab} type="button" className={'ui-button' + (view === tab ? ' on' : '')} aria-pressed={view === tab} onClick={() => { if (tab !== view && (!dirty || window.confirm('Scartare le modifiche non salvate?'))) { discard(); setQuery(''); setView(tab); } }}>{tab === 'teachers' ? 'Docenti' : 'Classi'}</button>)}</nav>
-    <div className="ui-surface orari-toolbar">
-      <label className="orari-filter">Cerca {view === 'teachers' ? 'docente' : 'classe'}<input type="search" aria-label={view === 'teachers' ? 'Cerca docente' : 'Cerca classe'} value={query} onChange={e => setQuery(e.target.value)} /></label>
-      <label>Orario al<input type="date" value={viewDay} disabled={busy} onChange={e => {
-        if (!e.target.value || (dirty && !window.confirm('Scartare la bozza e cambiare data?'))) return;
-        discard(); setViewDay(e.target.value);
-      }} /></label>
-      {view === 'teachers' && <><button type="button" className="ui-button" disabled={!data || data.day !== viewDay || dirty || busy || exporting || !grids.length} onClick={async () => {
+  return <section className="ui-page ui-content-page orari" aria-labelledby="orari-title">
+    <div className="stats-heading"><h2 className="ui-title" id="orari-title">Orari</h2>
+      {view === 'teachers' && <div className="stats-actions"><button type="button" disabled={!data || data.day !== viewDay || dirty || busy || exporting || !grids.length} onClick={async () => {
         if (!ready || !data || data.day !== viewDay || dirty || busy || exporting) return;
         setExporting(true); setError('');
         try { await paintLoading(); generateTimetablePdf(projectTimetableExport(data.dataset, data.hourTypes), data.day, data.effective).save(`orari-${data.day}.pdf`); }
         catch (e) { setError(`Impossibile generare il PDF: ${e instanceof Error ? e.message : String(e)}`); }
         finally { setExporting(false); }
-      }}>{exporting ? <Loading label="Generazione…" reserve="Scarica PDF completo" /> : 'Scarica PDF completo'}</button>
-      <span className="sub">Salva o annulla le modifiche prima di esportare.</span>
-      </>}
+      }}>{exporting ? <Loading label="Generazione…" reserve="Genera PDF completo" /> : 'Genera PDF completo'}</button></div>}
+    </div>
+    <p className="sub">{data ? data.effective ? `Orario dal ${dateLabel(data.effective)}` : 'Orario attuale' : ''}</p>
+    <nav className="ui-actions staffing-tabs" aria-label="Viste orari">{(['teachers', 'classes'] as const).map(tab => <button key={tab} type="button" className={'ui-button' + (view === tab ? ' on' : '')} aria-pressed={view === tab} onClick={() => { if (tab !== view && (!dirty || window.confirm('Scartare le modifiche non salvate?'))) { discard(); setQuery(''); setView(tab); } }}>{tab === 'teachers' ? 'Docenti' : 'Classi'}</button>)}</nav>
+    <div className="ui-surface ui-filter-panel orari-toolbar">
+      <label className="orari-filter">Cerca {view === 'teachers' ? 'docente' : 'classe'}<input type="search" aria-label={view === 'teachers' ? 'Cerca docente' : 'Cerca classe'} value={query} onChange={e => setQuery(e.target.value)} /></label>
+      <label>Orario al<input type="date" value={viewDay} disabled={busy} onChange={e => {
+        if (!e.target.value || (dirty && !window.confirm('Scartare la bozza e cambiare data?'))) return;
+        discard(); setViewDay(e.target.value);
+      }} /></label>
+      {view === 'teachers' && <span className="sub">Salva o annulla le modifiche prima di esportare.</span>}
     </div>
     {!!data?.dataset.articulations?.conflicts.length && <div className="ui-notice ui-notice-error" role="alert">Articolazioni da verificare: {data.dataset.articulations.conflicts.map(c => `${c.class} · ${c.slot}`).join(', ')}</div>}
     {view === 'classes' && <ArticulationEditor key={viewDay} api={api} dataset={data?.dataset} day={viewDay} onDirty={setGroupDirty} onSaved={async () => { invalidateRefresh(); await quietRefresh(); }} />}

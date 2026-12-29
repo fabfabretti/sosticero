@@ -85,8 +85,16 @@ class AuthenticationTest(unittest.TestCase):
         self.assertEqual(self.post(self.central, 'backup-management/target', {'targetGb': -1}).status_code, 422)
         self.assertEqual(self.post(self.central, 'backup-management/target', {'targetGb': 10**400}).status_code, 422)
 
+    def test_school_closures_are_administrator_only(self):
+        self.assertEqual(self.succ.get('/api/school-closures').status_code, 403)
+        self.assertEqual(self.post(self.succ, 'school-closures', {}).status_code, 403)
+        initial = self.central.get('/api/school-closures').json()
+        body = {'closures': {DAY: {'centrale': [2]}}, 'expected': initial['expected']}
+        self.post(self.central, 'school-closures', body).raise_for_status()
+        self.assertEqual(self.post(self.central, 'school-closures', body).status_code, 409)
+
     def test_backup_retention_requires_fresh_preview_and_delete_requires_confirmation(self):
-        policy = {'daily': 0, 'weekly': 0, 'monthly': 0}
+        policy = {'daily': 0, 'weekly': 0, 'monthly': 0, 'perDay': 2}
         self.assertEqual(self.post(self.succ, 'backups/retention/preview', policy).status_code, 403)
         preview = self.post(self.central, 'backups/retention/preview', policy).json()
         created = self.post(self.central, 'backups', {}).json()['filename']
@@ -101,6 +109,7 @@ class AuthenticationTest(unittest.TestCase):
         self.assertIn('La ritenzione non è stata salvata', failed.json()['detail'])
         result = self.post(self.central, 'backups/retention', {'policy': policy, 'token': preview['token'], 'confirm': True})
         self.assertEqual(result.json()['deleted'], len(preview['delete']))
+        self.assertEqual(self.central.get('/api/backup-management').json()['retention'], policy)
         self.assertEqual(self.post(self.central, 'backups/delete', {'filename': created, 'confirm': False}).status_code, 422)
         self.post(self.central, 'backups/delete', {'filename': created, 'confirm': True}).raise_for_status()
         self.assertNotIn(created, [item['filename'] for item in self.central.get('/api/backups').json()])

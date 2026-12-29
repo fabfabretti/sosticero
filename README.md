@@ -8,6 +8,8 @@ Sosticero è un’app web per organizzare le supplenze, i permessi brevi e le or
 
 Le assenze si possono inserire manualmente oppure ricevere tramite **Inbox**, collegata a Google Forms. Sosticero incrocia le assenze con l’orario e **calcola automaticamente le lezioni da coprire**, con classe, ora e sede.
 
+In **Amministrazione → Gestione scuola** si possono registrare le chiusure per data, sede e ore. Le ore chiuse non contano nelle assenze o nelle supplenze; le assegnazioni ordinarie interessate vengono liberate. Prima di salvare occorre liberare le assegnazioni che richiedono comunicazione o accettazione. Un permesso sovrapposto resta registrato e viene segnalato con un avviso in Permessi.
+
 ![Le assenze e le ore da coprire nel planner delle supplenze](docs/screenshots/supplenze.jpg)
 
 Per ogni ora l’app calcola e ordina le opzioni disponibili: compresenze, ore a disposizione o di potenziamento, recuperi dei permessi e supplenze a pagamento, secondo l’orario e le regole configurate. Si possono assegnare i supplenti, registrare ore scoperte o ingressi e uscite modificati, seguire comunicazioni e risposte ed esportare il foglio giornaliero in PDF.
@@ -25,6 +27,8 @@ L’integrazione con Google Forms raccoglie automaticamente le comunicazioni di 
 ### Permessi e recuperi
 
 I permessi brevi si registrano e consultano nel registro, con scadenze, ore da recuperare ed esportazione in PDF. Sosticero individua automaticamente le possibili ore di recupero in base all’orario del docente, agli impegni e agli spostamenti tra sedi. Le supplenze assegnate come recupero aggiornano il saldo.
+
+Una supplenza assegnata manualmente come **Anticipo permesso** crea un'ora disponibile per lo stesso docente, utilizzabile in entrambe le sedi. Quando si aggiunge o modifica un permesso con data si può scegliere quante ore applicare, verificando le supplenze mostrate nell'anteprima. Gli anticipi collegati compaiono nel dettaglio recuperi; per modificare una supplenza già utilizzata occorre prima rimuovere il collegamento dal permesso. I recuperi RP di permessi già registrati seguono il consueto flusso, anche se la supplenza precede il giorno del permesso.
 
 ![Il registro dei permessi](docs/screenshots/permessi.jpg)
 

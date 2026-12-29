@@ -1,4 +1,5 @@
 import { PaidBudgetSettings } from './PaidBudgetSettings';
+import { SchoolClosures } from './SchoolClosures';
 import { TeacherPortal } from './TeacherPortal';
 import { Staffing } from './Staffing';
 import { Administration, AdministrationLayout, permissionLabel } from './Administration';
@@ -142,13 +143,14 @@ function Stub({ label }: { label: string }) {
     </section>
   );
 }
-type PermitContext = { teachers: Record<string, Teacher>; hours: Record<string, Record<string, number[]>>; sites: Record<string, string[]> };
+type PermitContext = { teachers: Record<string, Teacher>; hours: Record<string, Record<string, number[]>>; sites: Record<string, string[]>; periodSites?: Record<string, Record<string, Record<string, string | null>>> };
+type PermitAdvance = { date: string; h: number; key: string; teacher: string };
 
 type PermitFilters = { teacher: string; creator: string; status: string };
 const emptyPermitFilters = (): PermitFilters => ({ teacher: '', creator: '', status: '' });
 const creatorKey = (author?: Author) => author && typeof author !== 'string' ? author.id || author.username : author || 'unknown';
 function PermitFilterControls({ section, filters, setFilters, creators, expired }: { section: string; filters: PermitFilters; setFilters: (v: PermitFilters) => void; creators: [string, string][]; expired?: boolean }) {
-  return <div className="permit-filters" aria-label={`Filtri ${section}`}>
+  return <div className="permit-filters ui-surface ui-filter-panel" aria-label={`Filtri ${section}`}>
     <label>Docente<input aria-label={`Docente ${section}`} placeholder="Cerca docente..." value={filters.teacher} onChange={e => setFilters({ ...filters, teacher: e.target.value })} /></label>
     <label>Inserito da<select aria-label={`Inserito da ${section}`} value={filters.creator} onChange={e => setFilters({ ...filters, creator: e.target.value })}><option value="">Tutti</option>{creators.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
     <label>Stato<select aria-label={`Stato ${section}`} value={filters.status} onChange={e => setFilters({ ...filters, status: e.target.value })}><option value="">Tutti</option><option value="complete">Già recuperati</option><option value="outstanding">Ancora da recuperare</option>{expired && <option value="expired">Scaduti</option>}</select></label>
@@ -171,7 +173,7 @@ function Permessi() {
   const formReturnFocus = useRef<HTMLElement | null>(null);
   const [permitPage, setPermitPage] = useState(1);
   const [sort, setSort] = useState<{ field: "date" | "requested" | "days"; ascending: boolean }>({ field: "date", ascending: false });
-  const [data, setData] = useState<{ generation?: number; concurrency: Baseline; timetableVersions?: { effective: string | null; dataset: PermitContext }[]; dataset: PermitContext; permitAttachments?: AttachmentMap; permessi: Record<string, Record<string, number[]>>; permitRequests?: Record<string, Record<string, string>>; permitNotes?: Record<string, Record<string, string>>; manualPermitNotes?: Record<string, string>; manualPermitCreators?: Record<string, Author>; permitKinds?: Record<string, Record<string, AbsenceKind>>; permitCreators?: Record<string, Record<string, Author>>; recoveries?: Record<string, Record<string, import("./types").PermitRecovery>>; balances?: Record<string, { remaining: number; expired: number; eligible: number }>; manualPermits?: Record<string, { id: string; hours: number; recovered: number; remaining: number; recoveries: { date: string; h: number; key: string }[] }> }>();
+  const [data, setData] = useState<{ generation?: number; concurrency: Baseline; advances?: PermitAdvance[]; timetableVersions?: { effective: string | null; dataset: PermitContext }[]; dataset: PermitContext; closures?: Record<string, Record<string, number[]>>; closureSites?: Record<string, Record<string, Record<string, string | null>>>; permitAttachments?: AttachmentMap; permessi: Record<string, Record<string, number[]>>; permitRequests?: Record<string, Record<string, string>>; permitNotes?: Record<string, Record<string, string>>; manualPermitNotes?: Record<string, string>; manualPermitCreators?: Record<string, Author>; permitKinds?: Record<string, Record<string, AbsenceKind>>; permitCreators?: Record<string, Record<string, Author>>; recoveries?: Record<string, Record<string, import("./types").PermitRecovery>>; balances?: Record<string, { remaining: number; expired: number; eligible: number }>; manualPermits?: Record<string, { id: string; hours: number; recovered: number; remaining: number; recoveries: { date: string; h: number; key: string }[] }> }>();
   const [dayInput, setDayInput] = useState(italianDate(localDate(new Date())));
   const [requestedInput, setRequestedInput] = useState(italianDate(localDate(new Date())));
   const day = parseItalianDate(dayInput);
@@ -188,6 +190,7 @@ function Permessi() {
   const [suggestionIndex, setSuggestionIndex] = useState(0);
   const [selected, setSelected] = useState<number[]>([]);
   const [recoverySlots, setRecoverySlots] = useState<(string | null)[]>([]);
+  const [advanceCount, setAdvanceCount] = useState(0);
   useEffect(() => { setAttachment(undefined); }, [teacher, dayInput, manual]);
   const [original, setOriginal] = useState<{ day: string; id: string }>();
   const [error, setError] = useState("");
@@ -208,6 +211,11 @@ function Permessi() {
   const scheduled = (id: string, date: string, h: number) => {
     const weekday = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"][new Date(date + "T12:00").getDay()];
     return !!permitDataset(date)?.hours[id]?.[weekday]?.includes(h);
+  };
+  const closed = (id: string, date: string, h: number) => {
+    const site = data?.closureSites?.[date]?.[id]?.[String(h)];
+    const closure = data?.closures?.[date];
+    return site ? !!closure?.[site]?.includes(h) : !!closure?.centrale?.includes(h) && !!closure?.succursale?.includes(h);
   };
   const dailyMaximum = (id: string, date: string) => Math.floor(hours.filter(h => scheduled(id, date, h)).length / 2);
   const maximum = dailyMaximum(teacher, day);
@@ -234,6 +242,7 @@ function Permessi() {
     setQuery("");
     setSelected([]);
     setRecoverySlots([]);
+    setAdvanceCount(0);
     setEditClassification(null);
   };
   const openForm = () => { formReturnFocus.current = document.activeElement as HTMLElement; setFormOpen(true); };
@@ -274,6 +283,13 @@ function Permessi() {
       setBusy(false);
     }
   };
+  const savedRecovery = original ? data?.recoveries?.[original.day]?.[original.id] : undefined;
+  const linkedAdvances = (savedRecovery?.advances || []).map(a => ({ ...a, teacher: original!.id }));
+  const availableAdvances = (data?.advances || []).filter(a => a.teacher === teacher && a.date <= day);
+  const advanceChoices = [...linkedAdvances, ...availableAdvances];
+  const chosenAdvances = advanceChoices.slice(0, advanceCount);
+  const maxAdvances = Math.max(0, Math.min(advanceChoices.length, selected.length - (savedRecovery?.recoveries.length || 0) - recoverySlots.filter(v => v !== null).length));
+  const invalidAdvances = !Number.isInteger(advanceCount) || advanceCount < 0 || advanceCount > maxAdvances || chosenAdvances.some(a => a.teacher !== teacher || a.date > day);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const allRecords = Object.entries(data?.permessi || {}).flatMap(([date, teachers]) =>
     Object.entries(teachers).map(([id, periods]) => {
@@ -292,6 +308,9 @@ function Permessi() {
   const allManual = Object.entries(data?.manualPermits || {}).map(([id, p]) => ({ id, p, author: data?.manualPermitCreators?.[id] }));
   const manualCreators: [string, string][] = [...new Map(allManual.map(r => [creatorKey(r.author), authorLabel(r.author)])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'it'));
   const manualRecords = allManual.filter(r => permitMatches(manualFilters, data?.dataset.teachers[r.id]?.name || r.id, r.author, r.p.remaining)).sort((a, b) => (data?.dataset.teachers[a.id]?.name || a.id).localeCompare(data?.dataset.teachers[b.id]?.name || b.id));
+  const advancesByTeacher = new Map<string, PermitAdvance[]>();
+  for (const advance of data?.advances || []) advancesByTeacher.set(advance.teacher, [...(advancesByTeacher.get(advance.teacher) || []), advance]);
+  const advanceTeachers = [...advancesByTeacher].sort(([a], [b]) => (data?.dataset.teachers[a]?.name || a).localeCompare(data?.dataset.teachers[b]?.name || b, "it"));
   const permitPages = Math.max(1, Math.ceil(records.length / 25));
   const currentPermitPage = Math.min(permitPage, permitPages);
   const visibleRecords = records.slice((currentPermitPage - 1) * 25, currentPermitPage * 25);
@@ -300,7 +319,7 @@ function Permessi() {
     <svg className="warning-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 22 21H2Z" fill="none" stroke="currentColor" strokeWidth="2"/><path d="M12 9v5m0 3v1" stroke="currentColor" strokeWidth="2"/></svg>
   </HourHelp>;
   if (report) return <main className="stats-page stats-print-preview permit-report">
-    <div className="stats-preview-actions"><strong>Anteprima report</strong><button onClick={() => window.print()}>Stampa / PDF</button><button onClick={() => setReport(undefined)}>Torna a Permessi</button><button onClick={() => generatePermessiPdf(report).save(`registro-permessi-${today}.pdf`)}>Scarica PDF</button></div>
+    <div className="stats-preview-actions"><strong>Anteprima report</strong><button onClick={() => window.print()}>Stampa / PDF</button><button onClick={() => setReport(undefined)}>Torna a Permessi</button><button onClick={() => generatePermessiPdf(report).save(`registro-permessi-${today}.pdf`)}>Genera PDF</button></div>
     <h1>Registro permessi</h1><p>Registro filtrato · {report.date}</p>
     {([['Permessi con data', ['Docente', 'Sede', 'Inserito da', 'Data permesso', 'Data richiesta', 'Ore', 'Scadenza', 'Dettaglio recuperi', 'Da recuperare'], report.permits], ['Saldi manuali', ['Docente', 'Inserito da', 'Ore totali', 'Ore recuperate', 'Dettaglio recuperi', 'Da recuperare'], report.balances]] as const).map(([title, headings, rows]) => <section key={title}><h2>{title}</h2><p>{title === "Permessi con data" ? report.permitFilters : report.balanceFilters}</p>{!rows.length ? <p>Nessun risultato.</p> : <table><thead><tr>{headings.map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr key={i}>{[row.name, ...row.cells].map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table>}</section>)}
   </main>;
@@ -309,7 +328,7 @@ function Permessi() {
     {formOpen && <div className="entry-backdrop" onClick={e => { if (e.target === e.currentTarget) closeForm(); }}><div ref={formDialog} className="entry-dialog ui-page ui-surface permit-dialog" role="dialog" aria-modal="true" aria-labelledby="permit-dialog-title" aria-busy={busy}>
     <div className="entry-heading"><div><h2 id="permit-dialog-title">{manual ? (editingManual ? "Modifica saldo manuale" : "Aggiungi saldo manuale") : original ? "Modifica permesso" : "Aggiungi permesso"}</h2></div><button className="ui-button" type="button" aria-label="Chiudi inserimento" disabled={busy} onClick={closeForm}>×</button></div>
     {conflict && <div role="alert"><p>Il record è cambiato. I valori inseriti sono rimasti nel modulo.</p><button className="ui-button" onClick={async () => { try { await refresh(); reset(); setConflict(false); setError(""); } catch (e) { setError(String(e)); } }}>Ricarica valori salvati</button></div>}
-    <form className="permit-form" onSubmit={e => { e.preventDefault(); if (manual) { if (teacher && Number.isInteger(Number(manualHours)) && Number(manualHours) > 0) void save({ id: teacher, hours: Number(manualHours), note, editing: editingManual }, "manual-permits"); return; } if (invalidDates || !teacher || !selected.length) return; void save({ day, id: teacher, requested_on: requestedOn || null, note, attachment, classification: original ? editClassification : permitClassification, hours: selected, ...(original ? { original_day: original.day, original_id: original.id, manual_recoveries: recoverySlots.filter((v): v is string => v !== null) } : {}) }); }}>
+    <form className="permit-form" onSubmit={e => { e.preventDefault(); if (manual) { if (teacher && Number.isInteger(Number(manualHours)) && Number(manualHours) > 0) void save({ id: teacher, hours: Number(manualHours), note, editing: editingManual }, "manual-permits"); return; } if (invalidDates || invalidAdvances || !teacher || !selected.length) return; void save({ day, id: teacher, requested_on: requestedOn || null, note, attachment, classification: original ? editClassification : permitClassification, hours: selected, ...(advanceCount || linkedAdvances.length ? { advances: chosenAdvances.map(({ date, key }) => ({ date, key })) } : {}), ...(original ? { original_day: original.day, original_id: original.id, manual_recoveries: recoverySlots.filter((v): v is string => v !== null) } : {}) }); }}>
       <label className="manual-permit-toggle"><input type="checkbox" checked={manual} disabled={busy} onChange={e => { reset(); setManual(e.target.checked); setError(""); }} />Saldo manuale senza data</label>
       <fieldset disabled={busy || !data}>
         <div className="ui-field permit-teacher">
@@ -342,8 +361,10 @@ function Permessi() {
         <label>Data richiesta (facoltativa)<input aria-label="Data richiesta" type="text" inputMode="numeric" placeholder="gg/mm/aaaa" pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}" value={requestedInput} aria-invalid={!!requestedInput && !requestedOn} onChange={e => { setRequestedInput(e.target.value); setNewClassification(undefined); }} /></label>
         <div className="ui-field"><span>Ore di permesso</span><div className="hrs permit-hours">{hours.map(h => <span className="permit-hour" key={h}>
           <button type="button" aria-label={`Permesso ${h}ª ora`} aria-pressed={selected.includes(h)} className={selected.includes(h) ? "on" : ""} onClick={() => setSelected(selected.includes(h) ? selected.filter(v => v !== h) : [...selected, h])}>{h}</button>
-          {teacher && selected.includes(h) && (overLimit || !scheduled(teacher, day, h)) && warning([overLimit ? `Massimo giornaliero: ${maximum} ore di permesso; selezionate ${selected.length}.` : "", !scheduled(teacher, day, h) ? `${h}ª ora: nessuna attività prevista nell’orario per questa ora.` : ""].filter(Boolean).join(" "))}
+          {teacher && selected.includes(h) && (overLimit || !scheduled(teacher, day, h) || closed(teacher, day, h)) && warning([overLimit ? `Massimo giornaliero: ${maximum} ore di permesso; selezionate ${selected.length}.` : "", !scheduled(teacher, day, h) ? `${h}ª ora: nessuna attività prevista nell’orario per questa ora.` : "", closed(teacher, day, h) ? `${h}ª ora: sede chiusa.` : ""].filter(Boolean).join(" "))}
         </span>)}</div></div>
+
+        {teacher && !!advanceChoices.length && <fieldset><legend>Anticipi permessi</legend><p className="sub">Ore disponibili: {availableAdvances.length} · Già collegate: {linkedAdvances.length}</p><label>Ore da applicare<input type="number" min="0" max={maxAdvances} step="1" value={advanceCount} onChange={e => setAdvanceCount(Number(e.target.value))} /></label>{invalidAdvances && <p role="alert">Verifica le ore e le date degli anticipi selezionati.</p>}<ul className="recovery-details">{chosenAdvances.map(a => <li key={a.date + a.key}>{italianDate(a.date)} · {a.h}ª ora{a.date > today ? " · programmata" : ""}</li>)}</ul><p className="sub">Da recuperare: {Math.max(0, selected.length - (savedRecovery?.recoveries.length || 0) - recoverySlots.filter(v => v !== null).length - advanceCount)} ore</p></fieldset>}
 
         {original && <fieldset><legend>Recuperi manuali</legend>
           {!!data?.recoveries?.[original.day]?.[original.id]?.recoveries.length && <ul className="recovery-details">{data.recoveries[original.day][original.id].recoveries.map(item => <li key={item.date + item.key}>Supplenza: {italianDate(item.date)} · {item.h}ª ora</li>)}</ul>}
@@ -355,19 +376,19 @@ function Permessi() {
         </fieldset>}
         <p className="sub">Massimo giornaliero: {maximum} ore · Selezionate: {selected.length}. Sono comprese tutte le attività in orario, inclusi POT e DIS.</p>
         </>}
-        <button className="ui-button ui-button-primary permit-save" type="submit" disabled={attachmentPending || conflict || !teacher || (manual ? !Number.isInteger(Number(manualHours)) || Number(manualHours) < 1 : invalidDates || !selected.length)}>{busy ? <Loading label="Salvataggio…" reserve={manual ? "Salva saldo manuale" : "Salva permesso"} /> : manual ? "Salva saldo manuale" : "Salva permesso"}</button>
+        <button className="ui-button ui-button-primary permit-save" type="submit" disabled={attachmentPending || conflict || !teacher || (manual ? !Number.isInteger(Number(manualHours)) || Number(manualHours) < 1 : invalidDates || invalidAdvances || !selected.length)}>{busy ? <Loading label="Salvataggio…" reserve={manual ? "Salva saldo manuale" : "Salva permesso"} /> : manual ? "Salva saldo manuale" : "Salva permesso"}</button>
         {(original || editingManual) && <button className="ui-button" type="button" onClick={closeForm}>Annulla modifica</button>}
       </fieldset>
       <div className="permit-feedback" aria-live="polite">{!manual && invalidDates && <p role="alert">Inserisci date valide nel formato gg/mm/aaaa.</p>}{(error || (!manual && overLimit)) && <p role="alert">{error || `Superato il massimo giornaliero di ${maximum} ore di permesso.`}</p>}</div>
     </form>
     </div></div>}
-    <main inert={!ready || busy || formOpen} className={!ready || busy ? "ui-loading-content" : undefined}>
+    <main inert={!ready || busy || formOpen} className={"ui-content-page" + (!ready || busy ? " ui-loading-content" : "")}>
     <div className="stats-heading"><h1>Permessi</h1><div className="stats-actions"><button type="button" disabled={!ready || busy || (!allRecords.length && !Object.keys(data?.manualPermits || {}).length)} onClick={() => {
       try {
         setPdfError("");
         const permits = [...records].sort((a, b) => b.date.localeCompare(a.date) || (data?.dataset.teachers[a.id]?.name || a.id).localeCompare(data?.dataset.teachers[b.id]?.name || b.id)).map(r => ({
           name: data?.dataset.teachers[r.id]?.name || r.id,
-          cells: [teachingSites(r.id, r.date).map(site => site === 'centrale' ? 'Centrale' : 'Succursale').join(', ') || '-', r.author ? authorLabel(r.author) : '-', italianDate(r.date), italianDate(r.requested) || '-', r.periods.map(h => `${h}ª`).join(', '), r.recovery ? italianDate(r.recovery.deadline) : '-', [...(r.recovery?.recoveries || []).map(item => `${italianDate(item.date)} · ${item.h}ª ora`), ...(r.recovery?.manualRecoveries || []).map(note => `Recuperata manualmente · ${note}`)].join('\n') || '-', `${r.recovery?.remaining ?? r.periods.length}${r.recovery?.expired ? ' · Scadute' : ''}`],
+          cells: [teachingSites(r.id, r.date).map(site => site === 'centrale' ? 'Centrale' : 'Succursale').join(', ') || '-', r.author ? authorLabel(r.author) : '-', italianDate(r.date), italianDate(r.requested) || '-', r.periods.map(h => `${h}ª`).join(', '), r.recovery ? italianDate(r.recovery.deadline) : '-', [...(r.recovery?.recoveries || []).map(item => `${italianDate(item.date)} · ${item.h}ª ora`), ...(r.recovery?.advances || []).map(item => `Anticipo · ${italianDate(item.date)} · ${item.h}ª ora`), ...(r.recovery?.manualRecoveries || []).map(note => `Recuperata manualmente · ${note}`)].join('\n') || '-', `${r.recovery?.remaining ?? r.periods.length}${r.recovery?.expired ? ' · Scadute' : ''}`],
         }));
         const balances = manualRecords.map(({ id, p, author }) => ({ name: data?.dataset.teachers[id]?.name || id, cells: [author ? authorLabel(author) : '-', String(p.hours), String(p.recovered), p.recoveries.map(item => `${italianDate(item.date)} · ${item.h}ª ora`).join('\n') || '-', String(p.remaining)] })).sort((a, b) => a.name.localeCompare(b.name));
         const describe = (f: PermitFilters, options: [string, string][]) => `Docente: ${f.teacher || 'Tutti'} · Inserito da: ${options.find(([id]) => id === f.creator)?.[1] || 'Tutti'} · Stato: ${{ complete: 'Già recuperati', outstanding: 'Ancora da recuperare', expired: 'Scaduti' }[f.status] || 'Tutti'}`;
@@ -376,19 +397,19 @@ function Permessi() {
     }}>Stampa report</button></div></div>
     <p className="sub">Per i permessi con data, recupero entro due mesi dal permesso, scadenza inclusa. Le assegnazioni RP future riservano già le ore e sono elencate per data.</p>
 
-    {pdfError && <p className="ui-notice" role="alert">{pdfError}</p>}
+    {pdfError && <p className="ui-notice ui-notice-error" role="alert">{pdfError}</p>}
     <div className="ui-actions"><button className="ui-button ui-button-primary" type="button" disabled={!ready || busy} onClick={() => { reset(); setManual(false); setError(""); openForm(); }}>+ Aggiungi permesso</button></div>
     <h2>Permessi con data</h2><PermitFilterControls section="permessi con data" filters={permitFilters} setFilters={v => { setPermitFilters(v); setPermitPage(1); }} creators={creators} expired />{!records.length && <p>Nessun permesso corrisponde ai filtri.</p>}
     <div className="ui-surface permit-table"><table className="ui-table"><thead><tr><th>Docente</th><th>Sede lezioni</th><th>Inserito da</th>{([ ["date", "Data permesso"], ["requested", "Data richiesta"] ] as const).map(([field, title]) => <th key={field} aria-sort={sort.field === field ? (sort.ascending ? "ascending" : "descending") : "none"}><button className="lk" onClick={() => { setSort({ field, ascending: sort.field === field ? !sort.ascending : false }); setPermitPage(1); }}>{title}{sort.field === field ? (sort.ascending ? " ↑" : " ↓") : " ↕"}</button></th>)}<th>Dettaglio recuperi</th><th aria-sort={sort.field === "days" ? (sort.ascending ? "ascending" : "descending") : "none"}><button className="lk" onClick={() => { setSort({ field: "days", ascending: sort.field === "days" ? !sort.ascending : true }); setPermitPage(1); }}>Ore da recuperare{sort.field === "days" ? (sort.ascending ? " ↑" : " ↓") : " ↕"}</button></th><th>Azioni</th></tr></thead>
       <tbody>{visibleRecords.map(r => <tr key={r.date + r.id} className={(r.recovery?.remaining ?? r.periods.length) === 0 ? "permit-complete" : `permit-outstanding${r.days !== null && r.days < 30 ? " permit-urgent" : ""}`}>
         <td><span className="permit-name">{data?.dataset.teachers[r.id]?.name || r.id}</span><RecordInfo text={data?.permitNotes?.[r.date]?.[r.id]} links={[{ label: "Apri allegato permesso", id: data?.permitAttachments?.[r.date]?.[r.id] }]} /></td>
         <td>{teachingSites(r.id, r.date).length ? teachingSites(r.id, r.date).map(campusTag) : '—'}</td>
-        <td>{data?.permitCreators?.[r.date]?.[r.id] ? <span className="author-name" title={authorLabel(data.permitCreators[r.date][r.id], true)}>{authorLabel(data.permitCreators[r.date][r.id])}</span> : '—'}</td><td><div>{r.date.split("-").reverse().join("/")}</div><div>Ore: {r.periods.map(h => <span className="permit-period" key={h}>{h}ª{(r.periods.length > dailyMaximum(r.id, r.date) || !scheduled(r.id, r.date, h)) && warning([r.periods.length > dailyMaximum(r.id, r.date) ? "Superato il massimo giornaliero di ore di permesso." : "", !scheduled(r.id, r.date, h) ? `${h}ª ora: nessuna attività prevista nell’orario per questa ora` : ""].filter(Boolean).join(" "))}</span>)}</div></td>
+        <td>{data?.permitCreators?.[r.date]?.[r.id] ? <span className="author-name" title={authorLabel(data.permitCreators[r.date][r.id], true)}>{authorLabel(data.permitCreators[r.date][r.id])}</span> : '—'}</td><td><div>{r.date.split("-").reverse().join("/")}</div><div>Ore: {r.periods.map(h => <span className="permit-period" key={h}>{h}ª{(r.periods.length > dailyMaximum(r.id, r.date) || !scheduled(r.id, r.date, h) || closed(r.id, r.date, h)) && warning([r.periods.length > dailyMaximum(r.id, r.date) ? "Superato il massimo giornaliero di ore di permesso." : "", !scheduled(r.id, r.date, h) ? `${h}ª ora: nessuna attività prevista nell’orario per questa ora` : "", closed(r.id, r.date, h) ? `${h}ª ora: sede chiusa.` : ""].filter(Boolean).join(" "))}</span>)}</div></td>
         <td>{data?.permitRequests?.[r.date]?.[r.id]?.split("-").reverse().join("/") || "—"}</td>
 
-        <td>{r.recovery && (r.recovery.recoveries.length > 0 || (r.recovery.manualRecoveries?.length ?? 0) > 0) ? <ul className="recovery-details">{r.recovery.recoveries.map(item => <li key={item.date + item.key}>{item.date.split("-").reverse().join("/")} · {item.h}ª ora</li>)}{r.recovery.manualRecoveries?.map((note, i) => <li key={`manual-${i}`}>Recuperata manualmente · {note}</li>)}</ul> : "—"}</td>
+        <td>{r.recovery && (r.recovery.recoveries.length > 0 || (r.recovery.manualRecoveries?.length ?? 0) > 0 || (r.recovery.advances?.length ?? 0) > 0) ? <ul className="recovery-details">{r.recovery.recoveries.map(item => <li key={item.date + item.key}>{item.date.split("-").reverse().join("/")} · {item.h}ª ora</li>)}{r.recovery.advances?.map(item => <li key={`advance-${item.date}-${item.key}`}>Anticipo · {italianDate(item.date)} · {item.h}ª ora</li>)}{r.recovery.manualRecoveries?.map((note, i) => <li key={`manual-${i}`}>Recuperata manualmente · {note}</li>)}</ul> : "—"}</td>
         <td title={r.recovery ? `Scadenza: ${italianDate(r.recovery.deadline)}` : undefined}><span className="permit-remaining">{r.recovery?.remaining ?? r.periods.length}</span>{r.days !== null && (r.recovery?.remaining ?? r.periods.length) > 0 && <span className="permit-deadline"> {r.days < 0 ? `(scaduto da ${-r.days} giorni)` : `(${r.days} giorni rimanenti)`}</span>}{r.recovery?.expired && <strong className="permit-expired">Scadute</strong>}</td>
-        <td className="permit-actions"><button className="lk" aria-label={`Modifica permesso di ${data?.dataset.teachers[r.id]?.name || r.id}`} title="Modifica permesso" disabled={busy} onClick={() => { setAttachment(undefined); setManual(false); setEditingManual(false); setDayInput(italianDate(r.date)); setRequestedInput(italianDate(data?.permitRequests?.[r.date]?.[r.id] || "")); selectTeacher(r.id); setSelected(r.periods); setRecoverySlots([...(r.recovery?.manualRecoveries || []), ...Array(Math.max(0, r.recovery?.remaining ?? r.periods.length)).fill(null)]); setNote(data?.permitNotes?.[r.date]?.[r.id] || ""); setEditClassification(data?.permitKinds?.[r.date]?.[r.id] || null); setOriginal({ day: r.date, id: r.id }); setError(""); openForm(); }}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15Z" fill="none" stroke="currentColor" strokeWidth="1.6"/></svg></button>
+        <td className="permit-actions"><button className="lk" aria-label={`Modifica permesso di ${data?.dataset.teachers[r.id]?.name || r.id}`} title="Modifica permesso" disabled={busy} onClick={() => { setAttachment(undefined); setManual(false); setEditingManual(false); setDayInput(italianDate(r.date)); setRequestedInput(italianDate(data?.permitRequests?.[r.date]?.[r.id] || "")); selectTeacher(r.id); setSelected(r.periods); setRecoverySlots([...(r.recovery?.manualRecoveries || []), ...Array(Math.max(0, r.recovery?.remaining ?? r.periods.length)).fill(null)]); setNote(data?.permitNotes?.[r.date]?.[r.id] || ""); setEditClassification(data?.permitKinds?.[r.date]?.[r.id] || null); setOriginal({ day: r.date, id: r.id }); setAdvanceCount(r.recovery?.advances?.length || 0); setError(""); openForm(); }}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15Z" fill="none" stroke="currentColor" strokeWidth="1.6"/></svg></button>
         <button className="x" aria-label={`Rimuovi permesso di ${data?.dataset.teachers[r.id]?.name || r.id}`} title="Rimuovi permesso" disabled={busy} onClick={() => { if (window.confirm(`Eliminare il permesso di ${data?.dataset.teachers[r.id]?.name || r.id} del ${italianDate(r.date)}?`)) void save({ day: r.date, id: r.id, hours: null }); }}>×</button></td>
       </tr>)}</tbody></table></div>
     <nav className="ui-actions" aria-label="Pagine permessi">
@@ -408,6 +429,8 @@ function Permessi() {
         <button className="x" disabled={busy} aria-label={`Rimuovi saldo manuale di ${data?.dataset.teachers[id]?.name || id}`} onClick={() => { if (window.confirm(`Eliminare il saldo manuale di ${data?.dataset.teachers[id]?.name || id}?`)) void save({ id, hours: null }, "manual-permits"); }}>×</button></td>
       </tr>)}</tbody></table></div>
     </section>}
+
+    {data && <section className="manual-permits"><h2>Anticipi permessi</h2><p className="sub">Ore disponibili per futuri permessi, condivise tra le sedi.</p>{advanceTeachers.length ? <div className="ui-surface ui-table-scroll"><table className="ui-table"><thead><tr><th>Docente</th><th>Ore disponibili</th><th>Dettaglio supplenze</th></tr></thead><tbody>{advanceTeachers.map(([teacherId, advances]) => <tr key={teacherId}><td>{data.dataset.teachers[teacherId]?.name || teacherId}</td><td>{advances.length}</td><td><ul className="recovery-details">{advances.map(a => <li key={a.date + a.key}>{italianDate(a.date)} · {a.h}ª ora{a.date > today ? " · programmata" : ""}</li>)}</ul></td></tr>)}</tbody></table></div> : <p>Nessun anticipo disponibile.</p>}</section>}
 
     </main>
   </div>;
@@ -643,7 +666,7 @@ function Shell() {
     <div className="shell">
       <TopBar current={tab.path} pending={inboxStatus.pending} />
       {operational && <InboxNotice count={inboxStatus.pending} />}
-      {!hasAccess ? <section className="ui-page"><h1>Nessun accesso assegnato</h1><p>Contatta un amministratore per ottenere i permessi.</p></section> : tab.path === "/amministrazione/account" ? pathname === "/amministrazione/docenti" ? <Staffing /> : pathname === "/amministrazione/backup" ? <BackupManagementPage /> : pathname === "/amministrazione/configurazione" ? <AdministrationLayout configuration><Configuration /></AdministrationLayout> : <Administration /> : tab.path === "/" ? (
+      {!hasAccess ? <section className="ui-page"><h1>Nessun accesso assegnato</h1><p>Contatta un amministratore per ottenere i permessi.</p></section> : tab.path === "/amministrazione/account" ? pathname === "/amministrazione/docenti" ? <Staffing /> : pathname === "/amministrazione/backup" ? <BackupManagementPage /> : pathname === "/amministrazione/configurazione" ? <AdministrationLayout configuration><Configuration /></AdministrationLayout> : pathname === "/amministrazione/scuola" ? <AdministrationLayout school><SchoolClosures api={api} /></AdministrationLayout> : <Administration /> : tab.path === "/" ? (
         <Supplenze />
       ) : tab.path === "/permessi" ? (
         <Permessi />
@@ -894,7 +917,7 @@ function Supplenze() {
   const name = (id: string) =>
     data?.dataset.teachers[id]?.name ||
     (() => { const g = data?.dataset.articulations?.groups.find(g => g.id === id); return g ? `${g.class} [${g.name}]` : undefined; })() ||
-    { DIR: "Dirigente", ENTRA: "Entra dopo", ESCE: "Esce prima", UNCOVERED: "Scoperta" }[id] ||
+    { DIR: "Dirigente", ENTRA: "Entra dopo", ESCE: "Esce prima", UNCOVERED: "Scoperta", KEEP_CLASS: "Studenti nella classe" }[id] ||
     id;
   const shownDay = ready ? day : loadedDay || day;
   const entries = (g: "abs" | "cf" | "dis") => data?.state[g][shownDay] || {};
@@ -1291,7 +1314,7 @@ function Supplenze() {
           </p>
           {data?.timetable && <p className="sub">Orario: {data.timetable.effective ? `dal ${italianDate(data.timetable.effective)}` : 'versione iniziale'}</p>}
             </div>
-            {account && <Publication day={day} campuses={account.campuses} selection={filter} disabled={busy || !ready || loadedDay !== day} />}
+            <div className="supplenze-heading-actions"><div className="stats-actions"><SubstitutionExport key={`${day}-${filter}`} initialChoice={filter === "centrale" || filter === "succursale" ? filter : "both"} data={data} day={day} disabled={busy || !ready || loadedDay !== day} specialLabel={key => entryExitCellLabel(key, data?.state.asg[day] || {})} /></div>{account && <Publication day={day} campuses={account.campuses} selection={filter} disabled={busy || !ready || loadedDay !== day} />}</div>
           </div>
           {data?.references?.map((r, n) => <p role="alert" key={`reference-${n}`}>{r.id}: {r.message}</p>)}
           {data?.issues.map((i) => (
@@ -1330,7 +1353,7 @@ function Supplenze() {
                   "Classe",
                   "Aula / sede",
                   "Supplente",
-                  "Firma",
+                  "Note",
                 ].map((t) => (
                   <th key={t}>{t}</th>
                 ))}
@@ -1372,14 +1395,8 @@ function Supplenze() {
                             {assigned[r.k]
                               ? entryExitCellLabel(r.k, assigned) || name(assigned[r.k].v)
                               : "Scegli il supplente"}
-                            <small>{assigned[r.k]?.v === "UNCOVERED" ? "Nessun supplente trovato" : (assigned[r.k]?.t === "SPECIAL" ? "" : (assigned[r.k]?.t === "PAID" ? "A pagamento" : assigned[r.k]?.t === "MANUAL" ? "Manuale" : assigned[r.k]?.t === "CG" ? "Compresenza articolazione" : data?.typeLabels?.[assigned[r.k]?.t] || assigned[r.k]?.t))}</small>
+                            <small>{assigned[r.k]?.v === "UNCOVERED" ? "Nessun supplente trovato" : (["SPECIAL", "KEEP_CLASS"].includes(assigned[r.k]?.t) ? "" : (assigned[r.k]?.t === "PAID" ? "A pagamento" : assigned[r.k]?.t === "MANUAL" ? (assigned[r.k]?.manualAdvance ? "Anticipo permesso" : "Manuale") : assigned[r.k]?.t === "CG" ? "Compresenza articolazione" : data?.typeLabels?.[assigned[r.k]?.t] || assigned[r.k]?.t))}</small>
                           </button>
-                          {!!data?.state.substitutionRefusals?.[day]?.[r.k]?.length && <small className="refusal-note">Ha già rifiutato: {data.state.substitutionRefusals[day][r.k].map((refusal, index) => {
-                            const label = data.dataset.teachers[refusal.teacher]?.name || refusal.name;
-                            return <span key={refusal.teacher}>{index > 0 && ", "}<button type="button" disabled={busy || !ready || !canAssign(r.sede)} title={`Rimuovi il rifiuto di ${label}`} aria-label={`Rimuovi il rifiuto di ${label}`} onClick={() => { if (window.confirm(`Rimuovere il rifiuto di ${label} per ${r.label || r.c}, ${r.h}ª ora del ${italianDate(day)}?`)) void mutate("assignments", { day, key: r.k, remove_refusal: refusal.teacher }); }}>{label}</button></span>;
-                          })}</small>}
-                          {assigned[r.k]?.note && <p className="sub">{assigned[r.k].note}</p>}
-                          {assignmentIssues[r.k] && <p id={`assignment-issue-${r.k}`} className="ui-notice ui-notice-error" role="alert">Da riassegnare: {assignmentIssues[r.k]}</p>}
                           {loadedDay === day && assigned[r.k]?.t === "D" && data?.campusNotices?.[r.k] && <CampusNoticeActions key={`${day}|${r.k}|${assigned[r.k].v}`} notice={data.campusNotices[r.k]} recipientName={name(assigned[r.k].v)} signature={account?.name || ""} busy={busy} canAssign={canAssign(r.sede)}
                             onRefuse={() => void mutate("assignments", { day, key: r.k, campus_notice: true, refused: true })}
                             onToggle={field => void mutate("assignments", { day, key: r.k, campus_notice: true, [field]: !data.campusNotices![r.k][field] })} />}
@@ -1412,8 +1429,14 @@ function Supplenze() {
                             </button>
                           )}
                         </td>
-                        <td className="f">
-                          <span />
+                        <td className="assignment-notes">
+                          {!!data?.state.substitutionRefusals?.[day]?.[r.k]?.length && <small className="refusal-note">Ha già rifiutato: {data.state.substitutionRefusals[day][r.k].map((refusal, index) => {
+                            const label = data.dataset.teachers[refusal.teacher]?.name || refusal.name;
+                            return <span key={refusal.teacher}>{index > 0 && ", "}<button type="button" disabled={busy || !ready || !canAssign(r.sede)} title={`Rimuovi il rifiuto di ${label}`} aria-label={`Rimuovi il rifiuto di ${label}`} onClick={() => { if (window.confirm(`Rimuovere il rifiuto di ${label} per ${r.label || r.c}, ${r.h}ª ora del ${italianDate(day)}?`)) void mutate("assignments", { day, key: r.k, remove_refusal: refusal.teacher }); }}>{label}</button></span>;
+                          })}</small>}
+                          {assigned[r.k]?.note && <p>{assigned[r.k].note}</p>}
+                          {assigned[r.k]?.v === "KEEP_CLASS" && r.sourceTeachers?.map(source => <p key={source.cls}>{source.cls}: {source.classOut ? "classe assente: verificare" : source.teachers.length ? `avvisare ${source.teachers.map(name).join(", ")}` : "nessun docente in orario: verificare"}</p>)}
+                          {assignmentIssues[r.k] && <p id={`assignment-issue-${r.k}`} className="ui-notice ui-notice-error" role="alert">Da riassegnare: {assignmentIssues[r.k]}</p>}
                         </td>
                       </tr>
                     ))}
@@ -1421,7 +1444,6 @@ function Supplenze() {
               ))}
             </tbody>
           </table>
-          <SubstitutionExport key={`${day}-${filter}`} initialChoice={filter === "centrale" || filter === "succursale" ? filter : "both"} data={data} day={day} disabled={busy || !ready || loadedDay !== day} specialLabel={key => entryExitCellLabel(key, data?.state.asg[day] || {})} />
           </div>
         </main>
       </div>
@@ -1540,7 +1562,7 @@ function Supplenze() {
           cands={cands.map(c => ({ ...c, name: entryExitLabel(c.id, open.h) || c.name }))}
           refusedIds={(data?.state.substitutionRefusals?.[day]?.[open.k] || []).map(r => r.teacher)}
           current={assigned[open.k]?.v}
-          currentCategory={assigned[open.k]?.manualPaid ? "MANUAL_PAID" : assigned[open.k]?.t}
+          currentCategory={assigned[open.k]?.manualPaid ? "MANUAL_PAID" : assigned[open.k]?.manualAdvance ? "MANUAL_ADVANCE" : assigned[open.k]?.t}
           currentNote={assigned[open.k]?.note}
           busy={busy}
           pending={loadingCandidates}

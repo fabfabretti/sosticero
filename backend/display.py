@@ -26,7 +26,7 @@ def project(dataset, state, day, campus):
         if assignment['v'] in ('ENTRA', 'ESCE'):
             changes.setdefault((row.get('label', row['c']), assignment['v']), []).append(row['h'])
             continue
-        if assignment['v'] == 'UNCOVERED':
+        if assignment['v'] in ('UNCOVERED', 'KEEP_CLASS'):
             continue
         if not teacher:
             incomplete = True

@@ -91,6 +91,28 @@ class GroupApiTest(unittest.TestCase):
         revision = revision or self.client.get('/api/student-groups').json()['revision']
         return self.client.post('/api/student-groups', json=dict(revision=revision, document=dict(schema=1, records=records)))
 
+    def test_keep_group_students_in_source_classes(self):
+        self.save([record()]).raise_for_status()
+        self.client.post('/api/entries', json=dict(day=DAY, group='abs', id='group', hours=[3])).raise_for_status()
+        daily = self.client.get('/api/day/'+DAY).json()
+        row = next(r for r in daily['rows'] if r['c'] == 'Gruppo:g1')
+        self.assertEqual(row['sourceTeachers'], [dict(cls='1A', teachers=['absent'], classOut=False), dict(cls='2A', teachers=[], classOut=False)])
+        choices = self.client.get('/api/candidates', params=dict(day=DAY, key=row['k'])).json()
+        self.assertIn('KEEP_CLASS', [c['id'] for c in choices])
+        self.client.post('/api/assignments', json=dict(day=DAY, key=row['k'], value='KEEP_CLASS', category='KEEP_CLASS')).raise_for_status()
+        saved = self.client.get('/api/day/'+DAY).json()
+        self.assertEqual(saved['state']['asg'][DAY][row['k']]['v'], 'KEEP_CLASS')
+        self.assertFalse(saved['issues'])
+        archive = self.client.get('/api/export').json()
+        self.client.post('/api/import', json=archive).raise_for_status()
+        self.client.post('/api/entries', json=dict(day=DAY, group='abs', id='absent', hours=[3])).raise_for_status()
+        changed = self.client.get('/api/day/'+DAY).json()
+        row = next(r for r in changed['rows'] if r['c'] == 'Gruppo:g1')
+        self.assertEqual(row['sourceTeachers'][0]['teachers'], [])
+        self.client.post('/api/entries', json=dict(day=DAY, group='cf', id='2A', hours=[3])).raise_for_status()
+        row = next(r for r in self.client.get('/api/day/'+DAY).json()['rows'] if r['c'] == 'Gruppo:g1')
+        self.assertTrue(row['sourceTeachers'][1]['classOut'])
+
     def test_persistence_archive_legacy_and_atomic_rejection(self):
         self.save([record()]).raise_for_status()
         doc = self.client.get('/api/student-groups').json()['document']

@@ -3,11 +3,12 @@ import { Link } from 'react-router';
 import type { ReactNode } from 'react';
 import { useBackupWarning } from './BackupWarning';
 
-export function AdministrationLayout({ configuration = false, staffing = false, backups = false, children }: { configuration?: boolean; staffing?: boolean; backups?: boolean; children: ReactNode }) {
+export function AdministrationLayout({ configuration = false, staffing = false, backups = false, school = false, children }: { configuration?: boolean; staffing?: boolean; backups?: boolean; school?: boolean; children: ReactNode }) {
   const warning = useBackupWarning();
   return <div className="administration-layout ui-scope"><aside className="administration-sidebar"><nav aria-label="Amministrazione">
-    <Link to="/amministrazione/account" aria-current={!configuration && !staffing && !backups ? 'page' : undefined}>Amministrazione account</Link>
+    <Link to="/amministrazione/account" aria-current={!configuration && !staffing && !backups && !school ? 'page' : undefined}>Amministrazione account</Link>
     <Link to="/amministrazione/configurazione" aria-current={configuration ? 'page' : undefined}>Configurazione</Link>
+    <Link to="/amministrazione/scuola" aria-current={school ? 'page' : undefined}>Gestione scuola</Link>
     <Link to="/amministrazione/docenti" aria-current={staffing ? 'page' : undefined}>Gestione docenti</Link>
     <Link to="/amministrazione/backup" aria-current={backups ? 'page' : undefined}>Gestione backup {warning && <span className="inbox-count">{warning}</span>}</Link>
   </nav></aside>{children}</div>;
