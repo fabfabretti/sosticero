@@ -94,6 +94,8 @@
 .supplenze td.assignment-notes { width: 25%; color: var(--mute); overflow-wrap: anywhere; }
 .supplenze td.assignment-notes p { margin: 0 0 4px; }
 .supplenze thead th:last-child { display: table-cell; }
+.supplenze-table-scroll { overflow-x: auto; }
+@media (max-width: 700px) { .supplenze-table-scroll table { min-width: 650px; } }
 .supplenze td.none {
   color: var(--mute);
 }

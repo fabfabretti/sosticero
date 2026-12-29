@@ -1345,6 +1345,7 @@ function Supplenze() {
               </button>
             ))}
           </div>
+          <div className="supplenze-table-scroll" role="region" aria-label="Supplenze" tabIndex={0}>
           <table>
             <thead>
               <tr>
@@ -1444,6 +1445,7 @@ function Supplenze() {
               ))}
             </tbody>
           </table>
+          </div>
           </div>
         </main>
       </div>
