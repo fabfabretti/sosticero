@@ -5,5 +5,20 @@
       "maxFindings": 5,
       "maxChars": 8000
     }
+  },
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "frontend/src/settings.css"
+        ],
+        "createdAt": "2026-12-28T23:54:18.691Z",
+        "reason": "The flagged border marks a table cell, not a rounded box."
+      }
+    ]
   }
 }

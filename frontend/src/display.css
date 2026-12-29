@@ -142,7 +142,7 @@ body:has(.display-board-table) { overflow: auto; }
 .display-board-table .display-area { flex: none; }
 .display-table-scroll { overflow-x: auto; }
 .display-board .display-daily-table { min-width: 700px; table-layout: auto; }
-.display-board .display-daily-table :is(th, td) { text-align: left; vertical-align: middle; height: auto; }
+.display-board .display-daily-table :is(th, td) { padding: 8px 10px; text-align: left; vertical-align: middle; height: auto; }
 .display-board .display-daily-table tbody th { white-space: nowrap; }
 @media (max-width: 600px) {
   .display-board-table .display-table-scroll { margin-bottom: 4px; }
@@ -153,7 +153,7 @@ body:has(.display-board-table) { overflow: auto; }
 .display-board-table .display-lower { flex: none; }
 .display-board-table .display-bottom { flex: none; }
 .display-board-table .display-daily-table tbody th { text-align: center; background: var(--pan); }
-.display-board .display-daily-table tbody tr:has(> th[scope="rowgroup"]) > :is(th, td) { border-top: 3px solid var(--ink); }
+.display-board .display-daily-table tbody tr:has(> th[scope="rowgroup"]) > :is(th, td) { border-top: 2px solid var(--border-strong); }
 .display-board .display-daily-table tr.display-row-new > th[scope="rowgroup"] { background: var(--pan); }
 .display-availability { margin: 24px 0; }
 .display-availability h2 { font-size: 19px; margin: 0 0 10px; }

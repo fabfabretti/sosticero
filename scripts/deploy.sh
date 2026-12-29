@@ -62,11 +62,63 @@ cd "$stage"
 sha256sum -c SHA256SUMS
 tar -xf source.tar --no-same-owner
 cd ..
-cmp compose.yaml "$stage/compose.yaml" || {
-    echo 'Compose changed: review and install that configuration separately before deploying.' >&2; exit 1;
-}
+upgrading=0
+if ! cmp -s compose.yaml "$stage/compose.yaml"; then
+    [[ $(sha256sum compose.yaml | cut -d ' ' -f1) == 915516ff7f67837fe35f722a5161a5d19faca3357eb9fb23ec80e2dd80e12654 ]] || {
+        echo 'Unexpected Compose configuration; review before deploying.' >&2; exit 1;
+    }
+    upgrading=1
+fi
 image="localhost/sosticero:$stage"
 compose() { env SOSTICERO_IMAGE="$image" docker compose -p sosticero -f compose.yaml "$@"; }
+backup_root=$(env SOSTICERO_IMAGE="$image" SOSTICERO_BACKUP_DEVICE=0:0 docker compose -p sosticero --project-directory "$PWD" -f "$stage/compose.yaml" config --format json | python3 -c '
+import json,sys
+from pathlib import Path
+volumes=json.load(sys.stdin)["services"]["sosticero"]["volumes"]
+mounts={v["target"]:Path(v["source"]) for v in volumes if v["type"]=="bind"}
+database=mounts["/backups/database"]; deployment=mounts["/backups/deployments"]
+assert database.name=="database" and deployment.name=="deployments" and database.parent==deployment.parent
+print(database.parent)
+')
+if [[ ! -d $backup_root && $upgrading == 1 && $backup_root == "$PWD/backups" ]]; then mkdir -m 700 -- "$backup_root"; fi
+[[ -d $backup_root && ! -L $backup_root ]] || { echo 'Backup root is missing or is a symbolic link.' >&2; exit 1; }
+device=$(python3 - "$backup_root" <<'PY'
+import os,stat,sys
+st=os.stat(sys.argv[1])
+assert st.st_uid == os.geteuid() and stat.S_IMODE(st.st_mode) & 0o077 == 0, 'Backup root must be private and owned by the operator'
+assert os.access(sys.argv[1], os.R_OK | os.W_OK | os.X_OK), 'Backup root is not accessible'
+print(f'{os.major(st.st_dev)}:{os.minor(st.st_dev)}')
+PY
+)
+configured_device=$(python3 - <<'PY'
+from pathlib import Path
+import re
+lines=[x.split('=',1)[1] for x in Path('.env').read_text().splitlines() if x.startswith('SOSTICERO_BACKUP_DEVICE=')]
+assert len(lines)<=1 and (not lines or re.fullmatch(r'\d+:\d+',lines[0])), 'Invalid backup device configuration'
+print(lines[0] if lines else '')
+PY
+)
+if [[ -z $configured_device && ( $upgrading != 1 || $backup_root != "$PWD/backups" ) ]]; then
+    echo 'Configure SOSTICERO_BACKUP_DEVICE for the backup filesystem before deploying.' >&2; exit 1
+fi
+[[ -z $configured_device || $configured_device == "$device" ]] || { echo 'Configured backup filesystem is not mounted.' >&2; exit 1; }
+if [[ $upgrading == 1 ]]; then
+    [[ ! -e $backup_root/database && ! -e $backup_root/deployments ]] || { echo 'Backup migration destination already exists; inspect before retrying.' >&2; exit 1; }
+    python3 - "$backup_root" <<'PY'
+from pathlib import Path
+import shutil,sys
+size=sum(p.stat().st_size for root in (Path('data'),Path('snapshots')) if root.exists() for p in root.rglob('*') if p.is_file())
+assert shutil.disk_usage(sys.argv[1]).free > size + 2*1024**3, 'Insufficient space for backup migration and reserve'
+PY
+else
+    [[ -d $backup_root/database && -d $backup_root/deployments ]] || { echo 'Backup directories are missing.' >&2; exit 1; }
+    python3 - "$backup_root" <<'PY'
+from pathlib import Path
+import shutil,sys
+size=sum(p.stat().st_size for p in Path('data').rglob('*') if p.is_file() and not p.is_relative_to(Path('data/backups')))
+assert shutil.disk_usage(sys.argv[1]).free > size + 2*1024**3, 'Insufficient space on backup filesystem'
+PY
+fi
 report_failure() {
     code=$?
     if ((code)); then
@@ -98,17 +150,37 @@ compose run --rm --no-deps -T --entrypoint python sosticero -m backend.admin_upg
 if [[ -n $manual_creator_id ]]; then
     compose run --rm --no-deps -T --entrypoint python sosticero -m backend.manual_permit_attribution /data/supplenze.sqlite /data/auth.sqlite "$manual_creator_id" --check </dev/null
 fi
-mkdir -p -m 700 snapshots
-backup="snapshots/$stage"
+if [[ $upgrading == 1 ]]; then
+    mkdir -p -m 700 snapshots
+    backup="$PWD/snapshots/$stage"
+else
+    backup="$backup_root/deployments/$stage"
+fi
 running=$(compose ps -q --status running sosticero)
 compose stop sosticero
-if ! python3 "$stage/installation-data.py" pack "$PWD/data" "$PWD/$backup" --stopped; then
+if ! python3 "$stage/installation-data.py" pack "$PWD/data" "$backup" --stopped --exclude-backups; then
     if [[ -n $running ]]; then compose start sosticero; fi
     exit 1
 fi
-cp .env compose.yaml "$backup/"
-if [[ -f current-release.txt ]]; then cp current-release.txt "$backup/"; fi
-if [[ -n $ids ]]; then docker inspect --format '{{.Image}}' $ids > "$backup/previous-image.txt"; fi
+if ! (cp .env compose.yaml "$backup/" &&
+      { [[ ! -f current-release.txt ]] || cp current-release.txt "$backup/"; } &&
+      { [[ -z $ids ]] || docker inspect --format '{{.Image}}' $ids > "$backup/previous-image.txt"; }); then
+    if [[ -n $running ]]; then compose start sosticero; fi
+    exit 1
+fi
+if [[ $upgrading == 1 ]]; then
+    if ! python3 "$stage/backup-storage.py" "$PWD/data" "$PWD/snapshots" "$backup_root" --stopped; then
+        if [[ -n $running ]]; then compose start sosticero; fi
+        exit 1
+    fi
+    if ! (cp "$stage/compose.yaml" "$stage/next.compose" &&
+          awk '!/^SOSTICERO_BACKUP_DEVICE=/' .env > "$stage/backup.env" &&
+          printf 'SOSTICERO_BACKUP_DEVICE=%s\n' "$device" >> "$stage/backup.env" &&
+          mv "$stage/backup.env" .env && mv "$stage/next.compose" compose.yaml); then
+        if [[ -n $running ]]; then compose start sosticero; fi
+        exit 1
+    fi
+fi
 # The complete snapshot above precedes identity changes. No operational records are replaced.
 compose run --rm --no-deps -T --entrypoint python sosticero -m backend.admin_upgrade /data/auth.sqlite </dev/null
 if [[ -n $manual_creator_id ]]; then
@@ -120,6 +192,14 @@ mv "$stage/next.env" .env
 compose up -d --no-build --pull never --no-deps --force-recreate sosticero
 id=$(compose ps -q sosticero)
 test "$(docker inspect --format '{{.Image}}' "$id")" = "$image_id"
+docker inspect "$id" | python3 -c '
+import json,sys
+from pathlib import Path
+container=json.load(sys.stdin)[0]; root=Path(sys.argv[1]).resolve()
+for target,name,writable in (("/backups/database","database",True),("/backups/deployments","deployments",False)):
+    mounts=[m for m in container["Mounts"] if m["Destination"]==target]
+    assert len(mounts)==1 and Path(mounts[0]["Source"]).resolve()==root/name and mounts[0]["RW"]==writable, "Unexpected backup mount"
+' "$backup_root"
 python3 - "$snapshot" "$html_hash" <<'PY'
 import hashlib,json,sys,time,urllib.request
 origin='https://sosticero.iamfabs.dev'
@@ -140,5 +220,8 @@ print('HTTPS environment, source snapshot and frontend verified.')
 PY
 printf '%s\n' "$snapshot" "$image_id" > current-release.txt
 compose ps
-printf 'Deployed %s\nRecovery snapshot: %s/%s\n' "$image" "$PWD" "$backup"
+printf 'Deployed %s\nRecovery snapshot: %s\n' "$image" "$backup"
+if ! python3 "$stage/snapshot-retention.py" "$backup_root/deployments" --prune >/dev/null; then
+    echo 'Release verified; backup retention failed and requires inspection.' >&2
+fi
 REMOTE

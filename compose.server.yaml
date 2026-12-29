@@ -10,6 +10,9 @@ services:
       APP_ENV: production
       APP_ORIGIN: https://sosticero.iamfabs.dev
       DATABASE_PATH: /data/supplenze.sqlite
+      BACKUP_DIR: /backups/database
+      DEPLOYMENT_BACKUP_DIR: /backups/deployments
+      BACKUP_EXPECTED_DEVICE: "${SOSTICERO_BACKUP_DEVICE:?Set expected backup filesystem device}"
       PYTHONDONTWRITEBYTECODE: "1"
       CLOUDFLARE_ACCOUNT_ID: "${CLOUDFLARE_ACCOUNT_ID:-}"
       CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN:-}"
@@ -19,6 +22,17 @@ services:
       - type: bind
         source: ./data
         target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SOSTICERO_BACKUP_ROOT:-./backups}/database
+        target: /backups/database
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SOSTICERO_BACKUP_ROOT:-./backups}/deployments
+        target: /backups/deployments
+        read_only: true
         bind:
           create_host_path: false
     networks:

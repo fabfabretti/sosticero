@@ -9,6 +9,7 @@ import { BuildWarning, builtAt } from './BuildInfo';
 import { PaidActions } from "./PaidActions";
 import { Auth, useAccount } from "./Auth";
 import { requestApi } from "./session";
+import { backupWarning, useBackupWarning, type BackupManagement } from './BackupWarning';
 import { preconditions, ApiError, type Baseline } from "./concurrency";
 import { useQuietRefresh } from "./useQuietRefresh";
 import { ClassificationChoices } from "./ClassificationChoices";
@@ -110,6 +111,7 @@ function Glasses() {
 }
 function TopBar({ current, pending = 0 }: { current: string; pending?: number }) {
   const account = useAccount();
+  const backupWarning = useBackupWarning();
   return (
     <header className="bar">
       <span className="brand">
@@ -124,7 +126,7 @@ function TopBar({ current, pending = 0 }: { current: string; pending?: number })
             className={t.path === current ? "on" : ""}
             aria-current={t.path === current ? "page" : undefined}
           >
-            {t.label}{t.path === "/inbox" && pending > 0 && <span className="inbox-count">{pending}</span>}
+            {t.label}{t.path === "/inbox" && pending > 0 && <span className="inbox-count">{pending}</span>}{t.path === '/amministrazione/account' && backupWarning && <span className="inbox-count">{backupWarning}</span>}
           </Link>
         ))}
       </nav>
@@ -416,21 +418,19 @@ function Configuration() {
   const [receptionSummary, setReceptionSummary] = useState('Ricevimenti: caricamento…');
   const [connectionSummary, setConnectionSummary] = useState('Caricamento…');
   const [scheduleSummary, setScheduleSummary] = useState('Caricamento…');
-  const [backupSummary, setBackupSummary] = useState('Caricamento…');
   const [backupRevision, setBackupRevision] = useState(0);
   const [archiveBusy, setArchiveBusy] = useState(false);
-  const [backupBusy, setBackupBusy] = useState(false);
   const archiveRunning = useRef(false);
   const [archiveError, setArchiveError] = useState('');
   const [archiveMessage, setArchiveMessage] = useState('');
   const [data, setData] = useState<{ teacherCount: number; classCount: number; warnings: string[] }>(),
     [error, setError] = useState("");
   const { refresh, ready: settingsReady, loadError: settingsError } = useQuietRefresh(
-    () => api<{ teacherCount: number; classCount: number; warnings: string[] }>("settings/overview"), setData, archiveBusy || backupBusy, 'settings-overview', true,
+    () => api<{ teacherCount: number; classCount: number; warnings: string[] }>("settings/overview"), setData, archiveBusy, 'settings-overview', true,
   );
   useEffect(() => { void refresh().catch(() => {}); }, []);
   const upload = async (file: File | undefined, target: string) => {
-    if (!file || archiveRunning.current || backupBusy || !settingsReady) return;
+    if (!file || archiveRunning.current || !settingsReady) return;
     archiveRunning.current = true; setArchiveBusy(true);
     setArchiveError(''); setArchiveMessage('');
     try {
@@ -449,7 +449,7 @@ function Configuration() {
     } finally { archiveRunning.current = false; setArchiveBusy(false); }
   };
   const exportData = async () => {
-    if (archiveRunning.current || backupBusy || !settingsReady) return;
+    if (archiveRunning.current || !settingsReady) return;
     archiveRunning.current = true; setArchiveBusy(true);
     setArchiveError(''); setArchiveMessage('');
     try {
@@ -469,8 +469,8 @@ function Configuration() {
   return <section className="ui-page settings">
     <h1>Configurazione</h1>
     <p className="settings-intro settings-muted">Configurazione, collegamenti e gestione dei dati.</p>
-    <LoadingRegion pending={archiveBusy || backupBusy} label={archiveBusy || backupBusy ? "Elaborazione dati…" : undefined} blocked={false} error={settingsError} retry={() => void refresh().catch(() => {})} />
-    <fieldset className="settings-permissions" disabled={archiveBusy || backupBusy || !settingsReady}>
+    <LoadingRegion pending={archiveBusy} label={archiveBusy ? "Elaborazione dati…" : undefined} blocked={false} error={settingsError} retry={() => void refresh().catch(() => {})} />
+    <fieldset className="settings-permissions" disabled={archiveBusy || !settingsReady}>
     <SettingsGroup title="Orari e ricevimenti" description="Importa e verifica gli impegni settimanali." status={[data ? `${data.teacherCount} docenti · ${data.classCount} classi` : error ? 'Orario non disponibile' : 'Caricamento…', receptionSummary].join(' · ')}>
       <TimetableImport api={api} onImported={() => { void refresh().catch(() => {}); setBackupRevision(value => value + 1); }} />
       {error && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}
@@ -491,21 +491,135 @@ function Configuration() {
     <SettingsGroup title="Pubblicazione" description="Aggiornamento automatico del sito pubblico." status={scheduleSummary}>
       <PublicationSchedule api={api} onSummary={setScheduleSummary} />
     </SettingsGroup>
-    <SettingsGroup title="Dati e backup" description="Esporta i dati o ripristina un archivio salvato." status={backupSummary}>
+    <SettingsGroup title="Dati e backup" description="Esporta i dati o ripristina un archivio salvato." status="">
       <section className="settings-subsection" aria-label="Archivio JSON">
         <h2>Archivio JSON</h2>
-        <p className="settings-muted">Esporta i dati portabili oppure sostituiscili con un archivio JSON. I backup del database sono elencati sotto.</p>
+        <p className="settings-muted">Esporta i dati portabili oppure sostituiscili con un archivio JSON. <Link to="/amministrazione/backup">Gestisci i backup</Link>.</p>
         <div className="ui-actions"><button className="ui-button" onClick={() => void exportData()}>Esporta supplenze</button>
           <label className="ui-field">Archivio da ripristinare<input type="file" accept=".json,application/json" onChange={e => void upload(e.target.files?.[0], "import")} /></label>
         </div>
         {archiveMessage && <p className="ui-notice" role="status">{archiveMessage}</p>}
         {archiveError && <p className="ui-notice ui-notice-error" role="alert">{archiveError}</p>}
       </section>
-      <BackupSection onPendingChange={setBackupBusy} onSummary={setBackupSummary} revision={backupRevision} onRestored={() => { void refresh().catch(() => {}); setBackupRevision(value => value + 1); }} />
     </SettingsGroup>
     </fieldset>
   </section>;
 }
+function BackupManagementPage() {
+  const [data, setData] = useState<BackupManagement>();
+  const [schedule, setSchedule] = useState<BackupManagement['schedule']>({ frequency: 'disabled', time: '18:00', weekday: 0 });
+  const [target, setTarget] = useState('');
+  const [retention, setRetention] = useState({ daily: 7, weekly: 4, monthly: 12, perDay: 1 });
+  const [preview, setPreview] = useState<{ token: string; delete: { filename: string; created_at: string; size: number }[] }>();
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [feedbackSection, setFeedbackSection] = useState<'page' | 'target' | 'schedule' | 'retention'>('page');
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [, setSummary] = useState('');
+  const refresh = async (keepDraft = false) => {
+    const value = await api<BackupManagement>('backup-management');
+    setData(value);
+    if (!keepDraft) {
+      setSchedule(value.schedule.frequency === 'disabled' ? { ...value.schedule, frequency: 'daily', enabled: value.legacyStartup } : { ...value.schedule, enabled: value.schedule.enabled ?? true });
+      setTarget(value.targetGb == null ? '' : String(value.targetGb));
+      setRetention({ daily: 7, weekly: 4, monthly: 12, ...value.retention, perDay: value.retention?.perDay ?? 1 });
+    }
+  };
+  useEffect(() => { void refresh().catch(e => setError(String(e))); }, []);
+  const save = async (endpoint: string, value: unknown) => {
+    setFeedbackSection(endpoint === 'backup-management/target' ? 'target' : 'schedule');
+    setBusy(true); setError(''); setMessage('');
+    try { await api(endpoint, value); setMessage('Impostazioni salvate.'); try { await refresh(true); } catch { setError('Impostazioni salvate. Impossibile aggiornare la pagina.'); } window.dispatchEvent(new Event('backup-management-updated')); return true; }
+    catch (e) { setError(String(e)); return false; }
+    finally { setBusy(false); }
+  };
+  const previewRetention = async () => {
+    setFeedbackSection('retention');
+    setBusy(true); setError(''); setMessage(''); setPreview(undefined);
+    try { setPreview(await api('backups/retention/preview', retention)); }
+    catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  };
+  const applyRetention = async () => {
+    if (!preview) return;
+    setFeedbackSection('retention');
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const result = await api<{ deleted: number }>('backups/retention', { policy: retention, token: preview.token, confirm: true });
+      setPreview(undefined); setRevision(value => value + 1);
+      try { await refresh(true); } catch { setError('Ritenzione salvata. Impossibile aggiornare la pagina.'); }
+      setMessage(result.deleted ? `Conservazione salvata. Eliminati ${result.deleted} backup.` : 'Conservazione salvata.');
+      window.dispatchEvent(new Event('backup-management-updated'));
+    } catch (e) { setPreview(undefined); setError(String(e)); }
+    finally { setBusy(false); }
+  };
+  const size = (bytes: number) => bytes < 1000 ? `${bytes} B` : bytes < 1_000_000 ? `${(bytes / 1000).toFixed(1)} KB` : bytes < 1_000_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${(bytes / 1_000_000_000).toFixed(2)} GB`;
+  const warning = data ? backupWarning(data) : '';
+  const feedback = (section: typeof feedbackSection) => feedbackSection === section && <>{error && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}{message && <p className="ui-notice" role="status">{message}</p>}</>;
+  return <AdministrationLayout backups><section className="ui-page settings">
+    <h1>Gestione backup</h1>
+    <p className="settings-intro settings-muted">Controlla lo spazio e gestisci i backup.</p>
+    {feedback('page')}
+    {!data ? <Loading /> : <>
+      <SettingsGroup title="Spazio di archiviazione" description="Il limite è un avviso e non elimina né blocca i backup." status={warning || (data.usage ? `${size(data.usage.totalBytes)} occupati` : 'Non disponibile')}>
+        {data.usage ? <div className="backup-usage">
+          <h3>Uso totale: {size(data.usage.totalBytes)}</h3>
+          <p>Spazio nella cartella backup configurata.</p>
+          <div className="backup-usage-bar" role="img" aria-label={`Database ${size(data.usage.databaseBytes)}, applicazione ${size(data.usage.deploymentBytes)}, Google Drive non collegato`}>
+            <span className="backup-usage-database" style={{ width: `${data.usage.totalBytes ? data.usage.databaseBytes / data.usage.totalBytes * 100 : 0}%` }} />
+            <span className="backup-usage-application" style={{ width: `${data.usage.totalBytes ? data.usage.deploymentBytes / data.usage.totalBytes * 100 : 0}%` }} />
+          </div>
+          <ul className="backup-usage-legend"><li><span className="backup-usage-key backup-usage-database" />Database: {size(data.usage.databaseBytes)}</li><li><span className="backup-usage-key backup-usage-application" />Applicazione: {size(data.usage.deploymentBytes)}</li><li>Google Drive: non collegato</li></ul>
+          <p>Spazio libero sul disco: <strong>{data.usage.freeBytes == null ? 'non disponibile' : size(data.usage.freeBytes)}</strong></p>
+        </div> : <p>Spazio dei backup non disponibile.</p>}
+        <form onSubmit={e => { e.preventDefault(); void save('backup-management/target', { targetGb: target === '' ? null : Number(target) }); }}>
+          <label className="ui-field">Limite di avviso (GB, facoltativo)<input type="number" min="0.01" step="0.01" value={target} onChange={e => setTarget(e.target.value)} /></label>
+          <button className="ui-button" disabled={busy}>Salva limite</button>
+        </form>
+        {feedback('target')}
+      </SettingsGroup>
+      <SettingsGroup title="Backup del database" description="Supplenze, permessi, orari e altri dati scolastici." status={data.usage ? size(data.usage.databaseBytes) : 'Spazio non disponibile'}>
+        <label className="backup-switch"><input type="checkbox" role="switch" checked={!!schedule.enabled} disabled={busy} onChange={e => {
+          const previous = schedule; const next = { ...schedule, enabled: e.target.checked };
+          setSchedule(next); void save('backup-management', next).then(ok => { if (!ok) setSchedule(previous); });
+        }} /> Backup automatici</label>
+        <p>Restano disponibili i backup manuali e le copie di sicurezza create prima di importazioni o ripristini.</p>
+        <h3>Programmazione</h3>
+        <p>{data.status.last_success ? `Ultimo backup programmato: ${new Date(data.status.last_success).toLocaleString('it-IT')}` : 'Nessun backup programmato eseguito.'}</p>
+        {data.legacyStartup && <p>Attualmente viene creato un backup all’avvio. Salvando una programmazione questa impostazione viene sostituita.</p>}
+        {data.status.last_error && <p className="ui-notice ui-notice-error" role="alert">Ultimo tentativo non riuscito: {data.status.last_error}</p>}
+        <form onSubmit={e => { e.preventDefault(); void save('backup-management', schedule); }}>
+          <label className="ui-field">Frequenza<select disabled={!schedule.enabled} value={schedule.frequency} onChange={e => setSchedule({ ...schedule, frequency: e.target.value as BackupManagement['schedule']['frequency'] })}><option value="daily">Ogni giorno</option><option value="weekly">Ogni settimana</option></select></label>
+          {schedule.frequency === 'weekly' && <label className="ui-field">Giorno<select value={schedule.weekday} onChange={e => setSchedule({ ...schedule, weekday: Number(e.target.value) })}>{['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'].map((day, i) => <option value={i} key={day}>{day}</option>)}</select></label>}
+          <label className="ui-field">Ora<input type="time" required disabled={!schedule.enabled} value={schedule.time} onChange={e => setSchedule({ ...schedule, time: e.target.value })} /></label>
+          <button className="ui-button" disabled={busy || !schedule.enabled}>Salva programmazione</button>
+        </form>
+        {feedback('schedule')}
+        <section className="settings-subsection"><h3>Ritenzione</h3>
+          <p>Conserva i backup più recenti per ogni giorno selezionato e il più recente per ogni settimana e mese. Il più recente in assoluto rimane sempre.</p>
+          {!data.retention && data.legacyRetention && <p>Ora sono conservati i backup degli ultimi {data.legacyRetention.days} giorni e almeno gli ultimi {data.legacyRetention.count}. La nuova ritenzione entrerà in vigore dopo il salvataggio.</p>}
+          <form onSubmit={e => { e.preventDefault(); void previewRetention(); }} className="backup-retention-form">
+            {([['daily', 'Giorni'], ['perDay', 'Backup per giorno'], ['weekly', 'Settimanali'], ['monthly', 'Mensili']] as const).map(([key, label]) => <label className="ui-field" key={key}>{label}<input type="number" min={key === 'perDay' ? 1 : 0} max="1000" required disabled={busy} value={retention[key]} onChange={e => { setRetention({ ...retention, [key]: Number(e.target.value) }); setPreview(undefined); }} /></label>)}
+            <button className="ui-button" disabled={busy}>Controlla modifiche</button>
+          </form>
+          {feedback('retention')}
+          {preview && <div className="backup-retention-preview" role="status">
+            <p>{preview.delete.length ? `Saranno eliminati definitivamente ${preview.delete.length} backup:` : 'Nessun backup sarà eliminato.'}</p>
+            {!!preview.delete.length && <ul>{preview.delete.map(item => <li key={item.filename}>{new Date(item.created_at).toLocaleString('it-IT')} · {size(item.size)} · {item.filename}</li>)}</ul>}
+            <div className="ui-actions"><button className={`ui-button ${preview.delete.length ? 'ui-button-danger' : 'ui-button-primary'}`} disabled={busy} onClick={() => void applyRetention()}>{preview.delete.length ? 'Conferma ed elimina' : 'Salva ritenzione'}</button><button className="ui-button" onClick={() => setPreview(undefined)} disabled={busy}>Annulla</button></div>
+          </div>}
+        </section>
+      <BackupSection revision={revision} onSummary={setSummary} onPendingChange={setBusy} onRestored={() => setRevision(value => value + 1)} onChanged={() => { setPreview(undefined); void refresh(true).catch(() => {}); window.dispatchEvent(new Event('backup-management-updated')); }} />
+      </SettingsGroup>
+      <SettingsGroup title="Backup dell'applicazione" description="Dati scolastici, account e configurazione. Gestiti dagli amministratori del server." status={data.usage ? `${data.usage.deploymentCount} backup · ${size(data.usage.deploymentBytes)}` : 'Non disponibili'}>
+        <p>{data.usage?.deploymentLatest ? `Ultimo: ${new Date(data.usage.deploymentLatest * 1000).toLocaleString('it-IT')}` : 'Data dell’ultimo backup non disponibile.'}</p>
+      </SettingsGroup>
+      <SettingsGroup title="Google Drive" description="Backup fuori sede" status="Non ancora disponibile"><label className="backup-switch"><input type="checkbox" role="switch" disabled /> Backup automatici</label><p>Google Drive non è ancora disponibile.</p></SettingsGroup>
+    </>}
+  </section></AdministrationLayout>;
+}
+
 function Settings() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   return <section className="ui-page settings">
@@ -529,7 +643,7 @@ function Shell() {
     <div className="shell">
       <TopBar current={tab.path} pending={inboxStatus.pending} />
       {operational && <InboxNotice count={inboxStatus.pending} />}
-      {!hasAccess ? <section className="ui-page"><h1>Nessun accesso assegnato</h1><p>Contatta un amministratore per ottenere i permessi.</p></section> : tab.path === "/amministrazione/account" ? pathname === "/amministrazione/docenti" ? <Staffing /> : pathname === "/amministrazione/configurazione" ? <AdministrationLayout configuration><Configuration /></AdministrationLayout> : <Administration /> : tab.path === "/" ? (
+      {!hasAccess ? <section className="ui-page"><h1>Nessun accesso assegnato</h1><p>Contatta un amministratore per ottenere i permessi.</p></section> : tab.path === "/amministrazione/account" ? pathname === "/amministrazione/docenti" ? <Staffing /> : pathname === "/amministrazione/backup" ? <BackupManagementPage /> : pathname === "/amministrazione/configurazione" ? <AdministrationLayout configuration><Configuration /></AdministrationLayout> : <Administration /> : tab.path === "/" ? (
         <Supplenze />
       ) : tab.path === "/permessi" ? (
         <Permessi />
@@ -1464,7 +1578,7 @@ function Supplenze() {
   );
 }
 
-function BackupSection({ onSummary, revision, onRestored, onPendingChange }: { onPendingChange: (pending: boolean) => void; onSummary: (value: string) => void; revision: number; onRestored: () => void }) {
+function BackupSection({ onSummary, revision, onRestored, onPendingChange, onChanged }: { onPendingChange: (pending: boolean) => void; onSummary: (value: string) => void; revision: number; onRestored: () => void; onChanged: () => void }) {
   const backupGeneration = useRef<number | undefined>(undefined);
   const [backups, setBackups] = useState<{ filename: string; created_at: string; size: number }[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -1479,30 +1593,30 @@ function BackupSection({ onSummary, revision, onRestored, onPendingChange }: { o
   useEffect(() => {
     onSummary(error ? 'Backup non disponibili' : !loaded ? 'Caricamento…' : backups.length ? `${backups.length} backup · ultimo ${new Date(backups[0].created_at).toLocaleDateString('it-IT')}` : 'Nessun backup');
   }, [backups, error, loaded, onSummary]);
-  const run = async (filename?: string) => {
+  const run = async (filename?: string, remove = false) => {
     if (loading || !backupsReady) return;
-    if (filename && !window.confirm(`Ripristinare il backup ${filename}? I dati attuali verranno sovrascritti. Questa operazione non è annullabile.`)) return;
+    if (filename && !window.confirm(remove ? `Eliminare definitivamente il backup ${filename}?` : `Ripristinare il backup ${filename}? I dati attuali verranno sovrascritti. Questa operazione non è annullabile.`)) return;
     setLoading(true); onPendingChange(true); setError(''); setSuccess('');
     try {
-      await api(filename ? 'backups/restore' : 'backups', filename ? { filename, confirm: true, _generation: backupGeneration.current } : {});
-      setSuccess(filename ? 'Backup ripristinato con successo.' : 'Backup creato con successo.');
-      if (filename) onRestored();
+      await api(filename ? remove ? 'backups/delete' : 'backups/restore' : 'backups', filename ? { filename, confirm: true, _generation: backupGeneration.current } : {});
+      setSuccess(remove ? 'Backup eliminato.' : filename ? 'Backup ripristinato con successo.' : 'Backup creato con successo.');
+      if (filename && !remove) onRestored();
+      onChanged();
       try { await loadBackups(); } catch { setError('Operazione completata. Impossibile aggiornare i backup: usa Riprova.'); }
     } catch (e) { setError(String(e)); }
     finally { setLoading(false); onPendingChange(false); }
   };
   const formatSize = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(2)} MB`;
   return <section className="settings-subsection" aria-label="Backup del database">
-    <h2>Backup del database</h2>
-    <p className="settings-muted">Copie complete del database. Il ripristino sostituisce i dati attuali.</p>
+    <h3>Backup correnti</h3>
     <div className="ui-actions"><button className="ui-button ui-button-primary" onClick={() => void run()} disabled={loading || !backupsReady}>Crea backup manuale</button></div>
     {error && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}
     {success && <p className="ui-notice" role="status">{success}</p>}
     <LoadingRegion local pending={listing || loading} label={loading ? "Elaborazione…" : undefined} blocked={!backupsReady || loading} error={loadError ? (error || loadError) : undefined} retry={() => void loadBackups().catch(() => {})}>
-    {loaded && !backups.length ? <p className="settings-muted">Nessun backup disponibile</p> : <ul className="settings-list">
+    {loaded && !backups.length ? <p className="settings-muted">Nessun backup disponibile</p> : <ul className="settings-list backup-list">
       {backups.map(backup => <li key={backup.filename}>
-        <div><strong>{backup.filename}</strong><small className="settings-muted">{new Date(backup.created_at).toLocaleString('it-IT')} · {formatSize(backup.size)}</small></div>
-        <button className="ui-button ui-button-danger" disabled={loading || !backupsReady} onClick={() => void run(backup.filename)}>Ripristina</button>
+        <div title={backup.filename}>{new Date(backup.created_at).toLocaleString('it-IT')} · {formatSize(backup.size)}</div>
+        <div className="ui-actions"><button className="ui-button" disabled={loading || !backupsReady} onClick={() => void run(backup.filename)}>Ripristina</button><button className="ui-button ui-button-danger" aria-label={`Elimina backup ${backup.filename}`} disabled={loading || !backupsReady} onClick={() => void run(backup.filename, true)}>Elimina</button></div>
       </li>)}
     </ul>}
     </LoadingRegion>

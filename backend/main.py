@@ -1,5 +1,6 @@
 from . import attribution, campus_notices, refusals
 import os
+import math
 import re
 import sqlite3
 from datetime import date, timedelta, datetime
@@ -13,7 +14,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field, StrictInt, StrictBool, StrictStr
 from .domain import DAYS, absences, normalize_dataset, rows, candidates, manual_candidates, consultation, validate_assignment, default_availability, auto_availability, HOURS, SITES, lesson, validate_permit, CDC_NAMES
 from .storage import Store, EMPTY
-from . import backup, attachments, concurrency, auth, display, publication, teacher_access, confirmation
+from . import backup, backup_schedule, attachments, concurrency, auth, display, publication, teacher_access, confirmation
 from .hour_types import activity_label, merge_types, validate_types
 from . import statistics, recovery, timetables, overrides, teacher_names, availability, receptions, paid, appointments, paid_finance, permit_context, student_groups, articulations
 from zoneinfo import ZoneInfo
@@ -128,6 +129,14 @@ def create_app(path=None, seed=None):
     app.state.identities = identities
     auth.install(app, identities)
     store = Store(str(database))
+
+    def prune_database_backups():
+        with store.connect() as db:
+            policy = store.read(db, 'backupRetention', None)
+        if policy is None:
+            backup.prune_backups(str(backup_dir), retention_count, retention_days)
+        else:
+            backup.apply_retention(str(backup_dir), policy)
     with store.connect() as db:
         if store.read(db, 'dataset') is None and seed:
             import json
@@ -190,7 +199,9 @@ def create_app(path=None, seed=None):
                 store.write(db, 'statistics', timetables.sync(read_history(db), store.read(db, 'state', EMPTY), statistics.empty(), reconstructed=True))
 
     # Perform startup backup if enabled
-    if backup_on_startup and database.exists():
+    with store.connect() as db:
+        configured_schedule = store.read(db, 'backupSchedule', None)
+    if backup_on_startup and configured_schedule is None and database.exists():
         try:
             today = datetime.now().date()
             # Check if backup already exists for today
@@ -201,7 +212,7 @@ def create_app(path=None, seed=None):
             )
             if not today_backed_up:
                 backup.backup_database(str(database), str(backup_dir))
-                backup.prune_backups(str(backup_dir), retention_count, retention_days)
+                prune_database_backups()
         except Exception as e:
             # Don't prevent app from starting on backup failure
             print(f'Backup failed: {e}')
@@ -1706,6 +1717,46 @@ def create_app(path=None, seed=None):
     def preview_archive(data: dict):
         return import_state(data, preview=True)
 
+    scheduler = backup_schedule.BackupSchedule(store, database, backup_dir, retention_count, retention_days, identities.gate)
+    scheduler.register(app)
+
+    @app.get('/api/backup-management')
+    def get_backup_management():
+        schedule, status = scheduler.state()
+        with store.connect() as db:
+            target = store.read(db, 'backupWarningTargetGb', None)
+            retention = store.read(db, 'backupRetention', None)
+        destination = os.environ.get('DEPLOYMENT_BACKUP_DIR')
+        usage = backup.storage_usage(backup_dir, destination) if destination else None
+        return {'schedule': schedule or {'frequency': 'disabled', 'time': '18:00', 'weekday': 0},
+                'legacyStartup': schedule is None and backup_on_startup, 'status': status,
+                'targetGb': target, 'usage': usage, 'retention': retention,
+                'legacyRetention': {'count': retention_count, 'days': retention_days}}
+
+    @app.post('/api/backup-management')
+    def set_backup_management(data: dict):
+        schedule = backup_schedule.validate(data)
+        with store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            store.write(db, 'backupSchedule', schedule)
+            status = store.read(db, 'backupScheduleStatus', {})
+            status['configured_at'] = datetime.now(ZoneInfo('Europe/Rome')).isoformat()
+            store.write(db, 'backupScheduleStatus', status)
+        return {'schedule': schedule}
+
+    @app.post('/api/backup-management/target')
+    def set_backup_target(data: dict):
+        target = data.get('targetGb')
+        try:
+            valid = target is None or (type(target) in (int, float) and math.isfinite(target) and target > 0)
+        except OverflowError:
+            valid = False
+        if set(data) != {'targetGb'} or not valid:
+            raise ValueError('Limite backup non valido.')
+        with store.connect() as db:
+            store.write(db, 'backupWarningTargetGb', target)
+        return {'targetGb': target}
+
     @app.get('/api/backups')
     def list_backups_endpoint():
         try:
@@ -1713,11 +1764,45 @@ def create_app(path=None, seed=None):
         except Exception as e:
             raise ValueError(str(e))
 
+    @app.post('/api/backups/retention/preview')
+    def preview_backup_retention(data: dict):
+        with backup.backup_lock(backup_dir):
+            return backup.retention_plan(backup_dir, data)
+
+    @app.post('/api/backups/retention')
+    def set_backup_retention(data: dict):
+        if set(data) != {'policy', 'token', 'confirm'} or data['confirm'] is not True:
+            raise ValueError('Conferma richiesta.')
+        with backup.backup_lock(backup_dir):
+            plan = backup.retention_plan(backup_dir, data['policy'])
+            if not isinstance(data['token'], str) or data['token'] != plan['token']:
+                raise HTTPException(409, 'I backup sono cambiati. Controlla di nuovo la lista.')
+            deleted = 0
+            try:
+                for item in plan['delete']:
+                    (backup_dir / item['filename']).unlink()
+                    deleted += 1
+            except OSError:
+                raise HTTPException(500, f'Eliminati {deleted} backup. La ritenzione non è stata salvata; controlla la lista.')
+        try:
+            with store.connect() as db:
+                store.write(db, 'backupRetention', data['policy'])
+        except sqlite3.Error:
+            raise HTTPException(500, f'Eliminati {deleted} backup. La ritenzione non è stata salvata; riprova.')
+        return {'deleted': len(plan['delete'])}
+
+    @app.post('/api/backups/delete')
+    def delete_database_backup(data: dict):
+        if set(data) != {'filename', 'confirm'} or data['confirm'] is not True:
+            raise ValueError('Conferma richiesta.')
+        backup.delete_backup(backup_dir, data['filename'])
+        return {'ok': True}
+
     @app.post('/api/backups')
     def create_backup_endpoint():
         try:
             res = backup.backup_database(str(database), str(backup_dir))
-            backup.prune_backups(str(backup_dir), retention_count, retention_days)
+            prune_database_backups()
             return res
         except Exception as e:
             raise ValueError(str(e))

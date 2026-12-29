@@ -57,6 +57,8 @@ def prepare(destination):
             bundle.add(context, arcname='context', filter=readable_source)
             bundle.add(ROOT / 'compose.server.yaml', arcname='compose.yaml')
             bundle.add(ROOT / 'scripts/installation-data.py', arcname='installation-data.py')
+            bundle.add(ROOT / 'scripts/snapshot-retention.py', arcname='snapshot-retention.py')
+            bundle.add(ROOT / 'scripts/backup-storage.py', arcname='backup-storage.py')
         manifest = dict(source_snapshot=identity, archive_sha256=sha256(archive), archive_bytes=archive.stat().st_size)
         (destination / 'release.json').write_text(json.dumps(manifest, indent=2) + '\n')
         (destination / 'source-files.json').write_text(json.dumps(files, indent=2) + '\n')

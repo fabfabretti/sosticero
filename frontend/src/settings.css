@@ -64,3 +64,16 @@
 .settings :is(label:has(> input:not([type="checkbox"])), label:has(> select), .ui-field, input:not([type="checkbox"]), select) { max-width: var(--ui-form-width); }
 
 .settings .settings-permissions:disabled { opacity: 1; }
+.backup-usage-bar { display: flex; height: 12px; overflow: hidden; border-radius: 6px; background: var(--border); }
+.backup-usage-database { background: var(--chart-3); }
+.backup-usage-application { background: var(--chart-4); }
+.backup-usage-legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; padding: 0; list-style: none; }
+.backup-usage-key { display: inline-block; width: .75rem; height: .75rem; border-radius: 2px; margin-right: .4rem; }
+.backup-switch { display: flex; align-items: center; gap: .5rem; font-weight: 600; }
+.backup-retention-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ui-gap); }
+.backup-retention-form .ui-field { flex: 1 1 7rem; }
+.backup-retention-preview { padding: var(--ui-padding); border: 1px solid var(--ui-border); border-radius: var(--ui-radius); }
+.backup-retention-preview ul { max-height: 12rem; overflow: auto; overflow-wrap: anywhere; }
+.settings-list.backup-list li { padding-block: 4px; }
+
+.settings-feedback-sticky { position: sticky; top: 0.5rem; z-index: 5; }

@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { ReactNode } from 'react';
+import { useBackupWarning } from './BackupWarning';
 
-export function AdministrationLayout({ configuration = false, staffing = false, children }: { configuration?: boolean; staffing?: boolean; children: ReactNode }) {
+export function AdministrationLayout({ configuration = false, staffing = false, backups = false, children }: { configuration?: boolean; staffing?: boolean; backups?: boolean; children: ReactNode }) {
+  const warning = useBackupWarning();
   return <div className="administration-layout ui-scope"><aside className="administration-sidebar"><nav aria-label="Amministrazione">
-    <Link to="/amministrazione/account" aria-current={!configuration && !staffing ? 'page' : undefined}>Amministrazione account</Link>
+    <Link to="/amministrazione/account" aria-current={!configuration && !staffing && !backups ? 'page' : undefined}>Amministrazione account</Link>
     <Link to="/amministrazione/configurazione" aria-current={configuration ? 'page' : undefined}>Configurazione</Link>
     <Link to="/amministrazione/docenti" aria-current={staffing ? 'page' : undefined}>Gestione docenti</Link>
+    <Link to="/amministrazione/backup" aria-current={backups ? 'page' : undefined}>Gestione backup {warning && <span className="inbox-count">{warning}</span>}</Link>
   </nav></aside>{children}</div>;
 }
 import { requestApi, type Account } from './session';
@@ -47,8 +50,7 @@ export function Administration() {
   return <AdministrationLayout>
     <main className="ui-page administration-page">
       <div className="administration-heading"><div><h1>Amministrazione account</h1><p className="settings-muted">Nomi, credenziali e permessi di accesso.</p></div><button className="ui-button ui-button-primary" disabled={busy} onClick={() => edit()}>Nuovo account</button></div>
-      {message && <p className="ui-notice" role="status">{message}</p>}
-      {error && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}
+      {(message || error) && <div className="settings-feedback-sticky">{message && <p className="ui-notice" role="status">{message}</p>}{error && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}</div>}
       {loading && <Loading label="Caricamento account…" />}
       {!editing && <><button className="ui-button" disabled={busy || loading} onClick={() => void refresh()}>Aggiorna elenco</button><ul className="administration-accounts">{accounts.map(account => <li key={account.id}><div><strong>{account.name}</strong><span>{account.username} · {permissionLabel(account)}</span><small>{account.protected ? 'Amministratore protetto · ' : ''}{account.enabled ? 'Attivo' : 'Disabilitato'}</small></div><button className="ui-button" disabled={busy} onClick={() => edit(account)} aria-label={`Modifica ${account.name}`}>Modifica</button></li>)}</ul></>}
       {editing && <form className="administration-form" onSubmit={e => { e.preventDefault(); void save(); }}>

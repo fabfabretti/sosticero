@@ -43,7 +43,7 @@ Days are `lun`, `mar`, `mer`, `gio`, `ven`; periods are 1–7. Campuses are `cen
 
 Portable school-data archives and database snapshots preserve operational records, including attachments. They do **not** replace a protected backup of accounts, integration credentials and the complete installation. Restoring school data preserves installed accounts and invalidates sessions. Restores and global imports require review and can replace current records; do not treat them as merge operations.
 
-Automatic startup backups are enabled by default. Never copy a live SQLite file directly: use SQLite's online backup API, or a coordinated stopped-installation procedure. Never transfer development data back into production.
+Automatic startup backups are enabled by default until an administrator saves a schedule. See [backup management](backup-management.md) for storage, scheduling and recovery. Never copy a live SQLite file directly: use SQLite's online backup API, or a coordinated stopped-installation procedure. Never transfer development data back into production.
 
 | Environment variable | Purpose |
 | --- | --- |
@@ -52,6 +52,8 @@ Automatic startup backups are enabled by default. Never copy a live SQLite file 
 | `APP_ENV` | `production` for authorised operational installations; isolated tests use `testing` |
 | `APP_ORIGIN` | Trusted HTTPS origin for remote deployments |
 | `BACKUP_DIR` | Defaults to `backups/` beside the operational database |
+| `DEPLOYMENT_BACKUP_DIR` | Optional read-only deployment snapshot directory for usage reporting |
+| `BACKUP_EXPECTED_DEVICE` | Expected filesystem device (`major:minor`) for backup mounts |
 | `BACKUP_ON_STARTUP` | Defaults to `true` |
 | `BACKUP_RETENTION_DAYS` | Defaults to `7` |
 | `BACKUP_RETENTION_COUNT` | Defaults to `10` |
@@ -75,6 +77,7 @@ For local container and browser checks, use only the standalone testing Compose 
 
 ```sh
 export TEST_DATA_DIR=$(mktemp -d /tmp/sosticero-test-XXXXXX)
+mkdir "$TEST_DATA_DIR/backups" "$TEST_DATA_DIR/deployments"
 export TEST_PROJECT="sosticero-test-$(basename "$TEST_DATA_DIR" | tr '[:upper:]' '[:lower:]')"
 LOCAL_UID=$(id -u) LOCAL_GID=$(id -g) podman compose -p "$TEST_PROJECT" -f compose.testing.yaml up -d --build --force-recreate
 podman compose -p "$TEST_PROJECT" -f compose.testing.yaml port app 8000

@@ -39,7 +39,7 @@ def verify_databases(data):
         raise ValueError('Expected a stopped operational installation, including its production marker')
 
 
-def pack(source, destination):
+def pack(source, destination, exclude_backups=False):
     source, destination = Path(source).resolve(), Path(destination).absolute()
     if destination.exists() or destination.is_relative_to(source):
         raise ValueError('Use a new destination outside the source data directory')
@@ -49,7 +49,8 @@ def pack(source, destination):
     verify_databases(source)
     destination.mkdir(mode=0o700)
     with tarfile.open(destination / 'data.tar', 'w', dereference=True) as archive:
-        archive.add(source, arcname='data')
+        archive.add(source, arcname='data', filter=lambda member: None if exclude_backups and (
+            member.name == 'data/backups' or member.name.startswith('data/backups/')) else member)
     hashes = {}
     with tarfile.open(destination / 'data.tar', 'r:') as archive:
         for member in archive:
@@ -114,9 +115,15 @@ def main():
     parser.add_argument('destination')
     parser.add_argument('--stopped', action='store_true', required=True,
                         help='Confirm all applications/CLI writers using these data directories are stopped')
+    parser.add_argument('--exclude-backups', action='store_true', help='Exclude historical database backups from a deployment snapshot')
     args = parser.parse_args()
     os.umask(0o077)
-    {'pack': pack, 'restore': restore}[args.action](args.source, args.destination)
+    if args.action == 'pack':
+        pack(args.source, args.destination, exclude_backups=args.exclude_backups)
+    else:
+        if args.exclude_backups:
+            parser.error('--exclude-backups only applies to pack')
+        restore(args.source, args.destination)
     print('Verified:', args.destination)
 
 

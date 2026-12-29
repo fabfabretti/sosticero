@@ -68,6 +68,44 @@ class AuthenticationTest(unittest.TestCase):
                     res=anonymous.request(method,path,json={} if method=='POST' else None)
                     self.assertEqual(res.status_code,401,res.text)
 
+    def test_backup_management_requires_admin_and_validates_settings(self):
+        self.assertEqual(self.succ.get('/api/backup-management').status_code, 403)
+        self.assertEqual(self.post(self.succ, 'backup-management', {}).status_code, 403)
+        schedule = {'frequency': 'weekly', 'time': '17:30', 'weekday': 4}
+        self.post(self.central, 'backup-management', schedule).raise_for_status()
+        self.post(self.central, 'backup-management/target', {'targetGb': 25}).raise_for_status()
+        result = self.central.get('/api/backup-management').json()
+        self.assertEqual(result['schedule'], schedule)
+        self.assertEqual(result['targetGb'], 25)
+        existing = self.central.get('/api/backups').json()
+        self.post(self.central, 'backup-management/target', {'targetGb': 0.000001}).raise_for_status()
+        self.assertEqual(self.central.get('/api/backups').json(), existing)
+        self.post(self.central, 'backups', {}).raise_for_status()
+        self.assertGreater(len(self.central.get('/api/backups').json()), len(existing))
+        self.assertEqual(self.post(self.central, 'backup-management/target', {'targetGb': -1}).status_code, 422)
+        self.assertEqual(self.post(self.central, 'backup-management/target', {'targetGb': 10**400}).status_code, 422)
+
+    def test_backup_retention_requires_fresh_preview_and_delete_requires_confirmation(self):
+        policy = {'daily': 0, 'weekly': 0, 'monthly': 0}
+        self.assertEqual(self.post(self.succ, 'backups/retention/preview', policy).status_code, 403)
+        preview = self.post(self.central, 'backups/retention/preview', policy).json()
+        created = self.post(self.central, 'backups', {}).json()['filename']
+        response = self.post(self.central, 'backups/retention', {'policy': policy, 'token': preview['token'], 'confirm': True})
+        self.assertEqual(response.status_code, 409)
+        self.assertIn(created, [item['filename'] for item in self.central.get('/api/backups').json()])
+        preview = self.post(self.central, 'backups/retention/preview', policy).json()
+        self.assertEqual(self.post(self.central, 'backups/retention', {'policy': policy, 'token': preview['token'], 'confirm': False}).status_code, 422)
+        with patch('pathlib.Path.unlink', side_effect=OSError('disk error')):
+            failed = self.post(self.central, 'backups/retention', {'policy': policy, 'token': preview['token'], 'confirm': True})
+        self.assertEqual(failed.status_code, 500)
+        self.assertIn('La ritenzione non è stata salvata', failed.json()['detail'])
+        result = self.post(self.central, 'backups/retention', {'policy': policy, 'token': preview['token'], 'confirm': True})
+        self.assertEqual(result.json()['deleted'], len(preview['delete']))
+        self.assertEqual(self.post(self.central, 'backups/delete', {'filename': created, 'confirm': False}).status_code, 422)
+        self.post(self.central, 'backups/delete', {'filename': created, 'confirm': True}).raise_for_status()
+        self.assertNotIn(created, [item['filename'] for item in self.central.get('/api/backups').json()])
+        self.assertEqual(self.post(self.central, 'backups/delete', {'filename': '../auth.sqlite', 'confirm': True}).status_code, 422)
+
     def test_session_identity_cookie_csrf_and_origin(self):
         data=self.central.get('/api/auth/session').json()
         self.assertEqual(data['account']['name'],'Maria')

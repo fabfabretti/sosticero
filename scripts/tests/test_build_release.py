@@ -58,6 +58,8 @@ class SnapshotTest(unittest.TestCase):
             (repo / 'compose.server.yaml').write_text('services: {}')
             (repo / 'scripts').mkdir()
             (repo / 'scripts/installation-data.py').write_text('pass')
+            (repo / 'scripts/snapshot-retention.py').write_text('pass')
+            (repo / 'scripts/backup-storage.py').write_text('pass')
             (repo / 'backend').chmod(0o700)
             (repo / 'backend/main.py').chmod(0o600)
             with patch.object(builder, 'ROOT', repo):
@@ -66,6 +68,8 @@ class SnapshotTest(unittest.TestCase):
                 names = set(archive.getnames())
                 self.assertIn('context/backend/main.py', names)
                 self.assertIn('installation-data.py', names)
+                self.assertIn('snapshot-retention.py', names)
+                self.assertIn('backup-storage.py', names)
                 self.assertNotIn('context/data', names)
                 self.assertNotIn('context/backend/.env', names)
                 marker = json.load(archive.extractfile('context/frontend/public/sosticero-release.json'))

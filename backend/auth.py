@@ -286,6 +286,7 @@ def check_origin(request):
 
 def policy(path, method):
     route = path.removeprefix('/api/')
+    if route in ('backup-management', 'backup-management/target', 'backups/delete', 'backups/retention', 'backups/retention/preview'): return 'admin'
     if route in ('paid-finance', 'teacher-qualification', 'teacher-name'): return 'admin'
     if route in ('teacher-access', 'teacher-access/pin', 'teacher-access/activation'): return 'admin'
     if route in ('staffing', 'staffing/preview', 'staffing/apply'): return 'admin'

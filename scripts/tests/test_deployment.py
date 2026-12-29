@@ -17,7 +17,11 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual(config['name'], 'sosticero')
         self.assertEqual(set(config['services']), {'sosticero'})
         app = config['services']['sosticero']
-        self.assertEqual(app['volumes'], [{'type': 'bind', 'source': './data', 'target': '/data', 'bind': {'create_host_path': False}}])
+        self.assertEqual(app['volumes'], [
+            {'type': 'bind', 'source': './data', 'target': '/data', 'bind': {'create_host_path': False}},
+            {'type': 'bind', 'source': '${SOSTICERO_BACKUP_ROOT:-./backups}/database', 'target': '/backups/database', 'bind': {'create_host_path': False}},
+            {'type': 'bind', 'source': '${SOSTICERO_BACKUP_ROOT:-./backups}/deployments', 'target': '/backups/deployments', 'read_only': True, 'bind': {'create_host_path': False}},
+        ])
         self.assertIn('${LOCAL_UID:?', app['user'])
         self.assertIn('${LOCAL_GID:?', app['user'])
         self.assertEqual(app['environment']['APP_ORIGIN'], 'https://sosticero.iamfabs.dev')
@@ -42,11 +46,18 @@ class DeploymentTest(unittest.TestCase):
             (source / '.generation').write_text('42')
             (source / 'keys').mkdir()
             (source / 'keys/google-service-account.json').write_text('private-test-fixture')
+            (source / 'backups').mkdir()
+            (source / 'backups/old.sqlite').write_text('historical database backup')
             data_tools.pack(source, root / 'transfer')
             data_tools.restore(root / 'transfer', root / 'restored')
             for path in source.rglob('*'):
                 if path.is_file():
                     self.assertEqual(path.read_bytes(), (root / 'restored' / path.relative_to(source)).read_bytes())
+            data_tools.pack(source, root / 'deployment', exclude_backups=True)
+            data_tools.restore(root / 'deployment', root / 'deployment-restored')
+            self.assertFalse((root / 'deployment-restored/backups').exists())
+            for name in ('supplenze.sqlite', 'auth.sqlite', '.sosticero-production', 'keys/google-service-account.json'):
+                self.assertEqual((source / name).read_bytes(), (root / 'deployment-restored' / name).read_bytes())
             with self.assertRaises(ValueError):
                 data_tools.restore(root / 'transfer', root / 'restored')
             with self.assertRaises(ValueError):

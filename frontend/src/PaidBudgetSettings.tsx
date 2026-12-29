@@ -37,8 +37,6 @@ export function PaidBudgetSettings({ api, revision }: { api: Api; revision: numb
   };
   return <SettingsGroup title="Supplenze a pagamento" description="Budget facoltativi per sede e tariffe orarie." status={loading ? 'Caricamento…' : data ? `${sites.filter(s => data.config.sites[s].budget !== null).length} budget configurati` : 'Non disponibile'}>
     {loading && <Loading label="Caricamento budget…" />}
-    {(error || loadError) && <p className="ui-notice ui-notice-error" role="alert">{error || loadError}</p>}
-    {message && <p className="ui-notice" role="status">{message}</p>}
     {!data && !loading && <button className="ui-button" onClick={() => void refresh().catch(() => {})}>Riprova</button>}
     {data && <form onSubmit={e => { e.preventDefault(); void save(); }}>
       <p className="settings-muted">I budget coprono tutte le ore registrate, anche future. Lo sforamento segnala un avviso e consente comunque l’assegnazione.</p>
@@ -52,5 +50,7 @@ export function PaidBudgetSettings({ api, revision }: { api: Api; revision: numb
         {(conflict || loadError) && <button type="button" className="ui-button" disabled={busy} onClick={async () => { try { await refresh(); setEditing(false); setConflict(false); setError(''); } catch { /* Keep draft and local error. */ } }}>Ricarica valori salvati</button>}
       </div>
     </form>}
+    {(error || loadError) && <p className="ui-notice ui-notice-error" role="alert">{error || loadError}</p>}
+    {message && <p className="ui-notice" role="status">{message}</p>}
   </SettingsGroup>;
 }

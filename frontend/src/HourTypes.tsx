@@ -40,7 +40,7 @@ export function HourTypes({ api, onSummary, revision }: { api: <T>(url: string, 
   };
   return <section className="hour-types settings-subsection" aria-label="Tipi di ora">
     {data?.needsReimport && <p className="sub">Reimporta l’orario originale per recuperare tutte le sigle: il precedente import conservava solo POT, UTC, UTS e DIS.</p>}
-    {!pending && <p className="ui-notice" role="status">{message}</p>}{error && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}
+    {(!pending && message || error) && <div className="settings-feedback-sticky">{!pending && message && <p className="ui-notice" role="status">{message}</p>}{error && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}</div>}
     <LoadingRegion local pending={loading || pending} label={pending ? "Salvataggio…" : undefined} blocked={!ready || pending} error={loadError} retry={() => void refresh().catch(() => {})}>
     {data && <section className="hour-families" aria-labelledby="hour-families-title">
       <h2 id="hour-families-title">Famiglie di ore</h2>

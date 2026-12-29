@@ -100,12 +100,14 @@ function app(localStorage = { getItem: () => null, setItem() {} }, confirm = () 
   runInNewContext(code, {
     exports: {}, URLSearchParams, Date: SchoolDayDate, localStorage, setTimeout, clearTimeout,
     setInterval: () => 1, clearInterval() {},
-    window: { innerWidth: 1024, innerHeight: 768, confirm, location: { pathname: entryPath } },
+    window: { innerWidth: 1024, innerHeight: 768, confirm, dispatchEvent() {}, location: { pathname: entryPath } },
+    Event: class Event { constructor(type) { this.type = type; } },
     document,
     fetch: fetcher,
     require(id) {
       if (id === './CampusNoticeActions') return { CampusNoticeActions: 'campus-notice-actions' };
       if (id === './PaidBudgetSettings') return { PaidBudgetSettings: 'paid-budget-settings' };
+      if (id === './BackupWarning') return { useBackupWarning: () => '', backupWarning: data => data.usage && data.targetGb && data.usage.totalBytes >= data.targetGb * 800000000 ? 'Limite backup vicino' : '' };
       if (id === './TeacherPortal') return { TeacherPortal: 'teacher-portal' };
       if (id === './Staffing') return { Staffing: 'staffing-management' };
       if (id === './Administration') return { Administration: 'administration', AdministrationLayout: ({children}) => children, permissionLabel: a => a.campuses.join(' · ') };
@@ -1024,9 +1026,11 @@ test('Administration configuration groups use independent native disclosures', (
   assert.equal(a.requests.filter(request => request.options?.method === 'POST').length, 0);
 });
 
-test('Settings backup restore requires a named confirmation and exposes failures without removing the backup', async () => {
+test('Backup management restore requires a named confirmation and exposes failures without removing the backup', async () => {
   let accepted = false; const prompts = [];
-  const a = app(undefined, message => { prompts.push(message); return accepted; }); a.go('/amministrazione/configurazione'); a.render();
+  const a = app(undefined, message => { prompts.push(message); return accepted; }); a.go('/amministrazione/backup'); a.render();
+  a.requests.find(request => request.url === '/api/backup-management').resolve({schedule:{frequency:'disabled',time:'18:00',weekday:0}, status:{}, targetGb:null, usage:null});
+  await settle(); a.render();
   a.requests.find(request => request.url === '/api/backups').resolve([{filename:'before.sqlite', created_at:'2026-10-21T09:00:00', size:2048}]);
   await settle();
   let restore = a.render().find(node => node.type === 'button' && node.props.children === 'Ripristina');
@@ -1043,7 +1047,52 @@ test('Settings backup restore requires a named confirmation and exposes failures
   a.requests.filter(request => request.url === '/api/backups/restore').at(-1).resolve({ok:true}); await settle();
   a.requests.filter(request => request.url === '/api/backups').at(-1).resolve([{filename:'before.sqlite', created_at:'2026-10-21T09:00:00', size:2048}]); await settle();
   assert.ok(a.render().some(node => node.props?.role === 'status' && node.props.children === 'Backup ripristinato con successo.'));
-  assert.ok(a.requests.filter(request => request.url === '/api/settings/overview').length > 1, 'successful restore refreshes Settings data');
+});
+
+test('Backup management schedules database backups and shows storage as a warning', async () => {
+  const a = app(); a.go('/amministrazione/backup'); a.render();
+  a.requests.find(request => request.url === '/api/backup-management').resolve({
+    schedule:{frequency:'disabled',time:'18:00',weekday:0}, status:{}, targetGb:10,
+    usage:{databaseBytes:1000000000,deploymentBytes:8000000000,totalBytes:9000000000,freeBytes:1000000000,deploymentCount:3,deploymentLatest:null},
+  });
+  await settle();
+  let nodes = a.render();
+  assert.ok(nodes.some(node => node.props?.children === 'Limite backup vicino'));
+  assert.ok(nodes.some(node => node.props?.children === 'Non ancora disponibile'));
+  nodes.find(node => node.type === 'input' && node.props.role === 'switch' && !node.props.disabled).props.onChange({target:{checked:true}});
+  const request = a.requests.find(item => item.url === '/api/backup-management' && item.options?.method === 'POST');
+  assert.deepEqual(JSON.parse(request.options.body), {frequency:'daily',time:'18:00',weekday:0,enabled:true});
+});
+
+test('Backup retention previews the exact deletions before confirmation', async () => {
+  const a = app(); a.go('/amministrazione/backup'); a.render();
+  a.requests.find(request => request.url === '/api/backup-management').resolve({schedule:{frequency:'disabled',time:'18:00',weekday:0},status:{},targetGb:null,usage:null,retention:null});
+  await settle(); let nodes = a.render();
+  nodes.filter(node => node.type === 'form')[2].props.onSubmit({preventDefault(){}});
+  const preview = a.requests.find(request => request.url === '/api/backups/retention/preview');
+  assert.deepEqual(JSON.parse(preview.options.body), {daily:7,weekly:4,monthly:12});
+  preview.resolve({token:'preview-token',delete:[{filename:'supplenze-2026-01-01T10-00-00.sqlite',created_at:'2026-01-01T10:00:00',size:1024}]});
+  await settle(); nodes = a.render();
+  assert.ok(nodes.some(node => node.type === 'li' && JSON.stringify(node.props.children).includes('supplenze-2026-01-01')));
+  nodes.find(node => node.type === 'button' && node.props.children === 'Conferma ed elimina').props.onClick();
+  const apply = a.requests.find(request => request.url === '/api/backups/retention');
+  assert.deepEqual(JSON.parse(apply.options.body), {policy:{daily:7,weekly:4,monthly:12},token:'preview-token',confirm:true});
+});
+
+test('Database backup deletion requires confirmation', async () => {
+  let accepted = false;
+  const a = app(undefined, () => accepted); a.go('/amministrazione/backup'); a.render();
+  a.requests.find(request => request.url === '/api/backup-management').resolve({schedule:{frequency:'disabled',time:'18:00',weekday:0},status:{},targetGb:null,usage:null,retention:null});
+  await settle(); a.render();
+  a.requests.find(request => request.url === '/api/backups').resolve([{filename:'before.sqlite',created_at:'2026-10-21T09:00:00',size:2048}]);
+  await settle();
+  let remove = a.render().find(node => node.type === 'button' && node.props['aria-label'] === 'Elimina backup before.sqlite');
+  await remove.props.onClick();
+  assert.equal(a.requests.filter(request => request.url === '/api/backups/delete').length, 0);
+  accepted = true; remove = a.render().find(node => node.type === 'button' && node.props['aria-label'] === 'Elimina backup before.sqlite');
+  remove.props.onClick();
+  const request = a.requests.find(item => item.url === '/api/backups/delete');
+  assert.deepEqual(JSON.parse(request.options.body), {filename:'before.sqlite',confirm:true});
 });
 
 test('Settings JSON restore names the file and cancel performs no import', async () => {
